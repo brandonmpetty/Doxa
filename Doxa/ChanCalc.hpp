@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 #include "Image.hpp"
+#include "Palette.hpp"
 
 
 namespace Doxa
@@ -28,6 +29,9 @@ namespace Doxa
 	/// height.  Those sums are zero padded on every side so that a single
 	/// sliding-window pass, free of bounds checks, handles the image edges
 	/// and interior alike.
+	///
+	/// Like LocalWindow, a window of size N reaches N/2 pixels on each side,
+	/// so the window stays centered and an even size rounds up.
 	///
 	/// The Chan Algorithm: Chungkwong Chan
 	/// This algorithm is an advancement over Integral Images for extremely
@@ -55,12 +59,13 @@ namespace Doxa
 			// Setup constants
 			const int width = grayScaleImageIn.width;
 			const int height = grayScaleImageIn.height;
-			const int above = (windowSize + 1) / 2;	// Window rows above the pixel, and columns to its left
-			const int below = windowSize - above;	// Window rows below the pixel, and columns to its right
+			const int window = (std::max)(3, windowSize | 1);	// Our smallest window is 3x3, and even sizes round up
+			const int above = (window + 1) / 2;	// Window rows above the pixel, and columns to its left
+			const int below = window - above;	// Window rows below the pixel, and columns to its right
 			const Pixel8* input = grayScaleImageIn.data;
 
 			// Vertical window sums, one per column, zero padded on the left and right.
-			std::vector<int32_t> sums(width + windowSize, 0);
+			std::vector<int32_t> sums(width + window, 0);
 			const std::vector<Pixel8> zeroRow(width, 0);
 			int32_t* const colSum = sums.data() + above;
 
@@ -142,13 +147,14 @@ namespace Doxa
 			// Setup constants
 			const int width = grayScaleImageIn.width;
 			const int height = grayScaleImageIn.height;
-			const int above = (windowSize + 1) / 2;	// Window rows above the pixel, and columns to its left
-			const int below = windowSize - above;	// Window rows below the pixel, and columns to its right
+			const int window = (std::max)(3, windowSize | 1);	// Our smallest window is 3x3, and even sizes round up
+			const int above = (window + 1) / 2;	// Window rows above the pixel, and columns to its left
+			const int below = window - above;	// Window rows below the pixel, and columns to its right
 			const Pixel8* input = grayScaleImageIn.data;
 
 			// Vertical window sums, one per column, zero padded on the left and right.
-			std::vector<int32_t> sums(width + windowSize, 0);
-			std::vector<int32_t> squareSums(width + windowSize, 0);
+			std::vector<int32_t> sums(width + window, 0);
+			std::vector<int32_t> squareSums(width + window, 0);
 			const std::vector<Pixel8> zeroRow(width, 0);
 			int32_t* const colSum = sums.data() + above;
 			int32_t* const colSquareSum = squareSums.data() + above;
@@ -204,7 +210,8 @@ namespace Doxa
 					squareSum += colSquareSum[xBelow] - colSquareSum[xAbove];
 					const double variance = squareSum * invCount - mean * mean;
 
-					processor(mean, variance, position);
+					// Round-off can leave a flat window with a tiny negative variance
+					processor(mean, variance > 0.0 ? variance : 0.0, position);
 				}
 			}
 		}
@@ -238,15 +245,16 @@ namespace Doxa
 			// Setup constants
 			const int width = valueImageIn.width;
 			const int height = valueImageIn.height;
-			const int above = (windowSize + 1) / 2;	// Window rows above the pixel, and columns to its left
-			const int below = windowSize - above;	// Window rows below the pixel, and columns to its right
+			const int window = (std::max)(3, windowSize | 1);	// Our smallest window is 3x3, and even sizes round up
+			const int above = (window + 1) / 2;	// Window rows above the pixel, and columns to its left
+			const int below = window - above;	// Window rows below the pixel, and columns to its right
 			const Pixel8* value = valueImageIn.data;
 			const Pixel8* mask = maskImageIn.data;
 
 			// Vertical window sums, one per column, zero padded on the left and right.
-			std::vector<int32_t> counts(width + windowSize, 0);
-			std::vector<int32_t> sums(width + windowSize, 0);
-			std::vector<int32_t> squareSums(WithSquares ? width + windowSize : 0, 0);
+			std::vector<int32_t> counts(width + window, 0);
+			std::vector<int32_t> sums(width + window, 0);
+			std::vector<int32_t> squareSums(WithSquares ? width + window : 0, 0);
 			const std::vector<Pixel8> zeroRow(width, 0);
 			int32_t* const colCount = counts.data() + above;
 			int32_t* const colSum = sums.data() + above;

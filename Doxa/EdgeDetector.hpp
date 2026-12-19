@@ -37,7 +37,7 @@ namespace Doxa
 	///              Output is a binary edge map (0 or 255).
 	///
 	/// Canny parameters (via the standard Parameters key-value object):
-	///   "gaussian-size" int    default 5     -- must be odd
+	///   "gaussian-size" int    default 5     -- odd, an even size is rounded up
 	///   "sigma"         double default 0.0   -- 0 means derive from size
 	///   "low"           int    default 50    -- weak-edge threshold (inclusive)
 	///   "high"          int    default 150   -- strong-edge threshold (inclusive)

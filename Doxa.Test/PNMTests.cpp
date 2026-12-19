@@ -210,6 +210,22 @@ namespace Doxa::UnitTests
 		});
 	}
 
+	TEST_F(PNMTests, PNMReadAndWriteP4FileTest)
+	{
+		// 707 pixels wide: each row is 88 whole bytes plus a 3 pixel partial byte
+		const std::string filePath = TestUtilities::ProjectFolder() + "2JohnC1V3-GroundTruth.pbm";
+
+		std::ifstream file(filePath, std::ios::binary);
+		const std::string original((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+		// Writing what was read must reproduce the file byte for byte
+		PNMTestharness pnm;
+		std::ostringstream stream;
+		pnm.WriteP4(stream, PNM::Read(filePath));
+
+		EXPECT_EQ(original, stream.str());
+	}
+
 	TEST_F(PNMTests, PNMWriteAndReadP5Test)
 	{
 		PNMTestharness pnm;

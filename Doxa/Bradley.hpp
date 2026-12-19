@@ -31,6 +31,8 @@ namespace Doxa
 
 		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
 		{
+			Algorithm::ProtectInput(binaryImageOut);
+
 			// Read parameters, utilizing defaults
 			const int windowSize = parameters.Get("window", Algorithm::grayScaleImageIn.width / 8);
 			const int t = parameters.Get("t", 15);

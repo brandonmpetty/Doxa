@@ -3,6 +3,7 @@
 #ifndef GATOS_HPP
 #define GATOS_HPP
 
+#include <cmath>
 #include "Types.hpp"
 #include "Sauvola.hpp"
 #include "Palette.hpp"
@@ -28,37 +29,54 @@ namespace Doxa
 	{
 	public:
 
+		void Initialize(const Image& grayScaleImageIn) override
+		{
+			Algorithm::Initialize(grayScaleImageIn);
+
+			// Step 1 - Pre-processing: Run greyscale through Wiener Filter
+			// This does not depend on any parameter, so it is only done once.
+			wienerImage = Image(grayScaleImageIn.width, grayScaleImageIn.height);
+			Filter::Wiener(wienerImage, Algorithm::grayScaleImageIn, 3);
+		}
+
 		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
 		{
 			// Read parameters, utilizing defaults
 			const int glyphSize = parameters.Get("glyph", 60);
 
-			// Step 1 - Pre-processing: Run greyscale through Wiener Filter
-			Image filteredImage(Algorithm::grayScaleImageIn);
-			Filter::Wiener(filteredImage, Algorithm::grayScaleImageIn, 3);
-
 			// Step 2 - Rough estimation of foreground regions: Apply Sauvola binarization
 			Sauvola algorithm;  // TODO - Allow this algorithm to be swapped with any in the library
-			algorithm.Initialize(filteredImage);
+			algorithm.Initialize(wienerImage);
 			algorithm.ToBinary(binaryImageOut, parameters);
 
 			// Step 3 - Background surface estimation
-			Image backgroundImage(filteredImage);
-			ExtractBackground(backgroundImage, filteredImage, binaryImageOut, (glyphSize * 2) + 1);
+			Image backgroundImage(wienerImage);
+			ExtractBackground(backgroundImage, wienerImage, binaryImageOut, (glyphSize * 2) + 1);
 
 			// Step 4 - Final thresholding
 			double d, b;
-			GatosCalculations(d, b, backgroundImage, filteredImage, binaryImageOut);
+			GatosCalculations(d, b, backgroundImage, wienerImage, binaryImageOut);
 
 			// Move division out of the loop to optimize ThresholdDefault.
 			const double invB = 8.0 / b;
 
+			// The threshold only depends on the 8 bit background value, so it is calculated once per value.
+			// Our pixel difference is an integer, so comparing it to the threshold's floor gives the same result.
+			// A NaN threshold never produces black, so it is stored as an unreachable 256.
+			int thresholdLUT[256];
+			for (int background = 0; background < 256; ++background)
+			{
+				//const double threshold = Threshold(background, d, b);
+				const double threshold = ThresholdDefault(background, d, invB);
+
+				thresholdLUT[background] = threshold < 256 ? (int)std::floor((std::max)(threshold, -256.0)) : 256;
+			}
+
 			for (int index = 0; index < binaryImageOut.size; ++index)
 			{
-				//const double threshold = Threshold(backgroundImage.data[index], d, b);
-				const double threshold = ThresholdDefault(backgroundImage.data[index], d, invB);
+				const Pixel8 background = backgroundImage.data[index];
 
-				binaryImageOut.data[index] = backgroundImage.data[index] - filteredImage.data[index] > threshold ?
+				binaryImageOut.data[index] = background - wienerImage.data[index] > thresholdLUT[background] ?
 					Palette::Black : Palette::White;
 			}
 
@@ -70,6 +88,7 @@ namespace Doxa
 		}
 
 	protected:
+		Image wienerImage;
 
 		/// <summary>
 		/// Calculates Average Foreground / Background Distance, and Average Background Text Value.
@@ -77,8 +96,8 @@ namespace Doxa
 		void GatosCalculations(double& averageFgBgDistance, double& averageBgTextValue, const Image& backgroundImage, const Image& filteredImage, const Image& binaryImage) const
 		{
 			int backgroundCounter = 0;
-			int numeratorAverageFgBgDistance = 0; // Calculate Average Foreground / Background Distance
-			int numeratorAverageBgTextValue = 0; // Calculate Average Background Text Value
+			int64_t numeratorAverageFgBgDistance = 0; // Calculate Average Foreground / Background Distance
+			int64_t numeratorAverageBgTextValue = 0; // Calculate Average Background Text Value
 
 			for (int index = 0; index < binaryImage.size; ++index)
 			{

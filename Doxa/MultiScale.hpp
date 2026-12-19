@@ -3,7 +3,6 @@
 #ifndef MULTISCALE_HPP
 #define MULTISCALE_HPP
 
-#include <cassert>
 #include "Algorithm.hpp"
 #include "Morphology.hpp"
 
@@ -37,8 +36,8 @@ namespace Doxa
 
 			double k = parameters.Get("k", 1.0);
 
-			// Input and Output cannot be the same
-			assert(MultiScale::grayScaleImageIn.data != binaryImageOut.data);
+			// Input and Output may be the same
+			MultiScale::ProtectInput(binaryImageOut);
 
 			Image binarizedMap(MultiScale::grayScaleImageIn.width, MultiScale::grayScaleImageIn.height);
 			Image binarizedMask(MultiScale::grayScaleImageIn.width, MultiScale::grayScaleImageIn.height);

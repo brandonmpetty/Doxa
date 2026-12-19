@@ -16,8 +16,8 @@ namespace Doxa
 	/// Spatial-domain image filters.
 	///
 	///   Gaussian -- Variable-size separable Gaussian blur.  Kernel size must
-	///               be odd.  If sigma is 0, it is derived from the kernel
-	///               size via the OpenCV convention:
+	///               be odd, an even size is rounded up.  If sigma is 0, it
+	///               is derived from the kernel size via the OpenCV convention:
 	///                 sigma = 0.3 * ((size - 1) * 0.5 - 1) + 0.8
 	///               The kernel is normalized to sum to 1.0 so the output
 	///               has the same mean intensity as the input.
@@ -33,6 +33,8 @@ namespace Doxa
 	public:
 		static void Gaussian(Image& out, const Image& in, int kernelSize, double sigma = 0.0)
 		{
+			kernelSize |= 1; // Even sizes round up to the next odd size
+
 			std::vector<double> kernel(kernelSize);
 			MakeGaussianKernel1D(kernel.data(), kernelSize, sigma);
 			Convolution::ApplySeparable<double>(out, in, kernelSize, kernel.data());
@@ -56,7 +58,7 @@ namespace Doxa
 			calculator.Iterate(in, windowSize, [&](const double& mean, const double& variance, const int& position)
 			{
 				// The avgVariance is simulating noise-variance.  It should always be greater than variance.
-				out.data[position] = variance < avgVariance ?
+				out.data[position] = variance <= avgVariance ?
 					mean : // Variance can be 0, so avoid the divide by 0 issue by using mean value.
 					mean + ((variance - avgVariance) * (double)(in.data[position] - mean)) / variance;
 			});

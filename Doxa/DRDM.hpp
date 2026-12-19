@@ -4,11 +4,13 @@
 #define DRDM_HPP
 
 #include <algorithm>
+#include <cstring>
+#include <limits>
+#include <vector>
 #include "Image.hpp"
 #include "Palette.hpp"
 #include "Region.hpp"
 #include "LocalWindow.hpp"
-#include "SIMDOps.hpp"
 
 
 namespace Doxa
@@ -34,8 +36,13 @@ namespace Doxa
 		{
 			const uint64_t sumDRDk = SumDRDkForMismatchedPixels(controlImage, experimentImage);
 
+			const unsigned int nubn = NUBN(controlImage);
+
+			// No mixed 8x8 blocks in the ground truth (blank, or smaller than 8x8).  Prevent divide by zero.
+			if (nubn == 0) return sumDRDk == 0 ? 0.0 : std::numeric_limits<double>::infinity();
+
 			// The weights are pre-scaled by 1e9 (see Wm), so divide it back out here.
-			return sumDRDk / (double)(NUBN(controlImage) * 1000000000ULL);
+			return sumDRDk / (double)(nubn * 1000000000ULL);
 		}
 
 	protected:
@@ -75,22 +82,23 @@ namespace Doxa
                 // Clamp region - Y
                 const int y0 = (y - R < 0) ? 0 : y - R;
                 const int y1 = (y + R >= h) ? h - 1 : y + R;
+                const bool interiorY = y - R >= 0 && y + R < h;
 
                 for (int x = 0; x < w; ++x)
                 {
-                    /* TODO: Validate that this is truly better on a wide range of images
-                    // Compare 16 pixels at once for a ~20% speedup
-                    // This is only beneficial if your images are very similar
-                    if (x + 15 < w) // Read X + 15 More = 16
+                    // Skip 8 matching pixels at once.  Most pixels match.
+                    if (x + 7 < w)
                     {
-                        //if (VEC_ALL_EQ_U8(VEC_LOAD(ctl + row + x), VEC_LOAD(exp + row + x)))
-                        if (memcmp(ctl + row + x, exp + row + x, 16) == 0) // No SIMD necessary
+                        uint64_t c, e;
+                        std::memcpy(&c, ctl + row + x, 8);
+                        std::memcpy(&e, exp + row + x, 8);
+
+                        if (c == e)
                         {
-                            x += 15;
+                            x += 7;
                             continue;
                         }
                     }
-                    */
 
                     const Pixel8 g = exp[row + x];
 
@@ -98,6 +106,19 @@ namespace Doxa
                         continue;
 
                     uint32_t localSum = 0;
+
+                    // Interior: the whole window is inside the image, so a fixed loop
+                    if (interiorY && x - R >= 0 && x + R < w)
+                    {
+                        const Pixel8* px = ctl + row - (R * w) + x - R;
+
+                        for (int wy = 0; wy < N; ++wy, px += w)
+                            for (int wx = 0; wx < N; ++wx)
+                                localSum += Wm[wy * N + wx] * (px[wx] != g);
+
+                        sum += localSum;
+                        continue;
+                    }
 
                     // Clamp region - X
                     const int x0 = (x - R < 0) ? 0 : x - R;
@@ -133,7 +154,7 @@ namespace Doxa
         /// <summary>
         /// Calculate the number of non-uniform MxM windows (both white and black pixels).
         /// 
-        /// This uses an over-engineer set of algorithms that attempt to make this otherwise
+        /// This uses an over-engineered set of algorithms that attempt to make this otherwise
         /// simple calculation as fast as possible.  Because M = 8 is a standard, this path
         /// has been optimized.
         /// 
@@ -145,13 +166,7 @@ namespace Doxa
 		{
 		    // Use optimized path for standard 8x8 blocks
             if (M == 8)
-            {
-                #if defined(DOXA_SIMD)
-                    return NUBN_SIMD_8x8(controlImage);
-                #else
-                    return NUBN_STD_8x8(controlImage);
-                #endif
-            }
+                return NUBN_8x8(controlImage);
 			
 			return NUBN_STD(controlImage, M);
 		}
@@ -257,140 +272,40 @@ namespace Doxa
         /// NOTE: DIBCO Metrics do not process partial windows
         /// 
         /// Algorithm
-        /// This algorithm is identical to NUBN_STD, except we are able to further optimize it
-        /// based on the known 8x8 window size, standard for DRDM.
-        /// 
-        /// These memory tricks get this implentation about as close to SIMD speed as possible.
+        /// Each 8 pixel block row is read as one 64 bit word.  A block is uniform when its
+        /// first row is all black or all white, and every other row matches it.
+        /// This is as fast as SIMD, without needing SIMD.
         /// 
         /// </summary>
-        static int NUBN_STD_8x8(const Image& controlImage)
+        static int NUBN_8x8(const Image& controlImage)
         {
-            constexpr uint64_t ALL_BLACK = 0x0000000000000000ULL;
-            constexpr uint64_t ALL_WHITE = 0xFFFFFFFFFFFFFFFFULL;
-            constexpr uint64_t MIXED = 1ULL;  // Sentinel: impossible for uniform row
-            constexpr unsigned int N = 8;
-    
-            const int numWindowCols = controlImage.width / N;   // NOTE: Compiler will optimize to >> 3
-            const int numWindowRows = controlImage.height / N;
-            const int rowStride = controlImage.width;
-            const int bandStride = rowStride * N;	            // NOTE: Compiler will optimize to << 3
-    
-            if (numWindowCols == 0 || numWindowRows == 0)
-            {
-                return 0;
-            }
-    
-            std::vector<uint64_t> expected(numWindowCols);
-            int totalMixed = 0;
-    
-            const Pixel8* bandPtr = controlImage.data;
-    
-            for (int wy = 0; wy < numWindowRows; ++wy)
-            {
-                int mixedCount = 0;
-                const Pixel8* px = bandPtr;
-        
-                // Row 0: classify all windows (no branches for state check)
-                for (int wx = 0; wx < numWindowCols; ++wx, px += N)
-                {
-                    uint64_t row;
-                    std::memcpy(&row, px, N);
-            
-                    if (row == ALL_BLACK || row == ALL_WHITE)
-                    {
-                        expected[wx] = row;
-
-                    } else
-                    {
-                        expected[wx] = MIXED;
-                        ++mixedCount;
-                    }
-                }
-        
-                // Rows 1-7: verify uniformity (no UNCLASSIFIED check)
-                const Pixel8* rowPtr = bandPtr + rowStride;
-                for (int localY = 1; localY < N; ++localY)
-                {
-                    if (mixedCount == numWindowCols) break;
-            
-                    px = rowPtr;
-                    for (int wx = 0; wx < numWindowCols; ++wx, px += N)
-                    {
-                        const uint64_t exp = expected[wx];
-                        if (exp == MIXED) continue;
-                
-                        uint64_t row;
-                        std::memcpy(&row, px, N);
-                
-                        if (row != exp)
-                        {
-                            expected[wx] = MIXED;
-                            ++mixedCount;
-                        }
-                    }
-
-                    rowPtr += rowStride;
-                }
-        
-                totalMixed += mixedCount;
-                bandPtr += bandStride;
-            }
-    
-            return totalMixed;
-        }
-
-#if defined(DOXA_SIMD)
-
-		/// <summary>
-		/// SIMD implementation of NUBN for 8x8 blocks
-		/// </summary>
-        static unsigned int NUBN_SIMD_8x8(const Image& controlImage)
-        {
-            unsigned int nubn = 0;
-            const int M = 8;
+            constexpr int M = 8;
             const int stride = controlImage.width;
-            const int columns = stride / M;
-            const int rows = controlImage.height / M;
-            const Pixel8* rowPtr = controlImage.data;
+            int nubn = 0;
 
-            for (int row = 0; row < rows; ++row)
+            for (int y = 0; y + M <= controlImage.height; y += M)
             {
-                const Pixel8* blockPtr = rowPtr;
-                for (int column = 0; column < columns; ++column)
+                const Pixel8* blockPtr = controlImage.data + y * stride;
+
+                for (int x = 0; x + M <= stride; x += M, blockPtr += M)
                 {
-                    if (!IsBlock8x8Uniform(blockPtr, stride))
+                    uint64_t first;
+                    std::memcpy(&first, blockPtr, M);
+
+                    bool uniform = (first == 0 || first == ~0ULL);
+                    for (int row = 1; uniform && row < M; ++row)
                     {
-                        ++nubn;
+                        uint64_t next;
+                        std::memcpy(&next, blockPtr + row * stride, M);
+                        uniform = (next == first);
                     }
 
-                    blockPtr += M;
+                    if (!uniform) ++nubn;
                 }
-
-                rowPtr += stride * M;
             }
 
             return nubn;
         }
-
-        /// <summary>
-        /// Check if an 8x8 block is uniform (all pixels match reference value)
-        /// SIMD Required
-        /// </summary>
-		static inline bool IsBlock8x8Uniform(const uint8_t* ptr, int stride)
-		{
-			SIMD::vec128 ref = VEC_SPLAT_U8(*ptr);
-
-			for (int row = 0; row < 8; row += 2)
-            {
-				SIMD::vec128 rows = VEC_LOAD_2x64(ptr, ptr + stride);
-				if (!VEC_ALL_EQ_U8(rows, ref)) return false;
-				ptr += stride * 2;
-			}
-
-			return true;
-		}
-
-#endif // DOXA_SIMD
 	};
 }
 

@@ -16,17 +16,17 @@ namespace Doxa::Benchmarks
 	}
 	BENCHMARK(BM_NUBN_STD);
 
-	static void BM_NUBN_STD_8x8(benchmark::State& state)
+	static void BM_NUBN_8x8(benchmark::State& state)
 	{
 		const std::string dir = ResourcesDir();
 		Image binaryImage = PNM::Read(dir + "2JohnC1V3-GroundTruth.pbm");
 
 		for (auto _ : state) {
-			unsigned int count = DRDMBenchHarness::NUBN_STD_8x8(binaryImage);
+			unsigned int count = DRDMBenchHarness::NUBN_8x8(binaryImage);
 			benchmark::DoNotOptimize(count);
 		}
 	}
-	BENCHMARK(BM_NUBN_STD_8x8);
+	BENCHMARK(BM_NUBN_8x8);
 
 	static void BM_SumDRDk(benchmark::State& state)
 	{
@@ -40,22 +40,5 @@ namespace Doxa::Benchmarks
 		}
 	}
 	BENCHMARK(BM_SumDRDk);
-
-	
-#if defined(DOXA_SIMD)
-
-	static void BM_NUBN_SIMD_8x8(benchmark::State& state)
-	{
-		const std::string dir = ResourcesDir();
-		Image binaryImage = PNM::Read(dir + "2JohnC1V3-GroundTruth.pbm");
-
-		for (auto _ : state) {
-			unsigned int count = DRDMBenchHarness::NUBN_SIMD_8x8(binaryImage);
-			benchmark::DoNotOptimize(count);
-		}
-	}
-	BENCHMARK(BM_NUBN_SIMD_8x8);
-
-#endif // DOXA_SIMD
 
 } // namespace Doxa::Benchmarks

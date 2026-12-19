@@ -22,6 +22,7 @@ namespace Doxa
 		/// <summary>
 		/// Sets the Gray Scale image that will later be used to generate a binary image.
 		/// This allows the derived class to also initialize the image with any one time calculations.
+		/// The image is referenced, not copied, so it must outlive the algorithm's use of it.
 		/// </summary>
 		/// <param name="grayScaleImageIn">An Image object containing gray scale content</param>
 		virtual void Initialize(const Image& grayScaleImageIn) = 0;
@@ -48,6 +49,7 @@ namespace Doxa
 		/// <summary>
 		/// Sets the Gray Scale image that will later be used to generate a binary image.
 		/// This allows the derived class to also initialize the image with any one time calculations.
+		/// The image is referenced, not copied, so it must outlive the algorithm's use of it.
 		/// </summary>
 		/// <param name="grayScaleImageIn">An Image object containing gray scale content</param>
 		virtual void Initialize(const Image& grayScaleImageIn)
@@ -74,7 +76,7 @@ namespace Doxa
 
 		/// <summary>
 		/// A convenience method for safely converting a Gray Scale image to Binary.
-		/// Note: You may need to create a temp image and copy it, depending on your algorithm.
+		/// Algorithms that re-read their input as they write will protect it, see ProtectInput.
 		/// </summary>
 		static void UpdateToBinary(Image& image, const Parameters& parameters = Parameters())
 		{
@@ -84,6 +86,16 @@ namespace Doxa
 		}
 
 	protected:
+		/// <summary>
+		/// For algorithms that re-read their input as they write.  If the binary image is the gray scale image,
+		/// the gray scale image is copied first so it is not overwritten.
+		/// </summary>
+		void ProtectInput(const Image& binaryImageOut)
+		{
+			if (binaryImageOut.data == grayScaleImageIn.data)
+				grayScaleImageIn = Image(grayScaleImageIn);
+		}
+
 		Image grayScaleImageIn;
 	};
 

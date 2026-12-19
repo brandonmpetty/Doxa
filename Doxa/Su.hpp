@@ -27,15 +27,23 @@ namespace Doxa
 	{
 	public:
 
+		void Initialize(const Image& grayScaleImageIn) override
+		{
+			Algorithm::Initialize(grayScaleImageIn);
+
+			// Step 1 & 2 - Generate High Contrast Image Construction
+			// This does not depend on any parameter, so it is only done once.
+			contrastImage = Image(grayScaleImageIn.width, grayScaleImageIn.height);
+			ContrastImage::GenerateHighContrastImage(contrastImage, Algorithm::grayScaleImageIn);
+		}
+
 		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
 		{
+			Algorithm::ProtectInput(binaryImageOut);
+
 			// 0 will trigger the auto detection of these parameters as detailed in the paper
 			int windowSize = parameters.Get("window", 0); // Based on Stroke Size
 			int minN = parameters.Get("minN", windowSize); // Roughly based on size of window
-
-			// Step 1 & 2 - Generate Hight Contrast Image Construction
-			Image contrastImage(Algorithm::grayScaleImageIn.width, Algorithm::grayScaleImageIn.height);
-			ContrastImage::GenerateHighContrastImage(contrastImage, Algorithm::grayScaleImageIn);
 
 			// Optional Parameter Auto Detection
 			if (windowSize == 0)
@@ -48,6 +56,8 @@ namespace Doxa
 		}
 
 	protected:
+		Image contrastImage;
+
 		// <summary>
 		// Calculates Stroke Width and Min-N from the estimated stroke width.
 		// 
@@ -66,14 +76,9 @@ namespace Doxa
 		{
 			const Pixel8* gray = grayScaleImageIn.data;
 
-			// LocalWindow treats a window of size N as +/- N/2 inclusive, which for an even N
-			// (Su's auto-detected size is 2 x stroke width) is really a window of N + 1.
-			// ChanMaskedCalc takes the exact size, so round even sizes up to stay identical.
-			const int chanWindowSize = windowSize | 1;
-
 			// The contrast image is the mask: White (high contrast) selects pixels.
 			// Ne, ΣI, and ΣI² over those pixels give the mean and standard deviation.
-			ChanMaskedCalc<true>::Iterate(grayScaleImageIn, contrastImageIn, chanWindowSize,
+			ChanMaskedCalc<true>::Iterate(grayScaleImageIn, contrastImageIn, windowSize,
 				[&](const int64_t Ne, const int64_t sum, const int64_t squareSum, const int position)
 				{
 					double meanE = 0.0;

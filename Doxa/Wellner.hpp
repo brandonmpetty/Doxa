@@ -3,6 +3,7 @@
 #ifndef WELLNER_HPP
 #define WELLNER_HPP
 
+#include <cstdint>
 #include <vector>
 #include "Algorithm.hpp"
 
@@ -50,14 +51,14 @@ namespace Doxa
 			const Image& in = Algorithm::grayScaleImageIn;
 
 			// Read parameters, utilizing defaults
-			int s = parameters.Get("s", 0); // 0 - Default to optimized stride
+			int s = parameters.Get("s", 0); // 0 or less - Default to optimized stride
 			const int t = parameters.Get("t", 15);
 
 			// Round width/8 down to the nearest power of two so the default
 			// hits the shift path automatically.  Explicit user-supplied
 			// 's' values are honored exactly, with a divide fallback when
 			// they aren't a power of two.
-			if (!s)
+			if (s <= 0)
 			{
 				s = 1;
 				while (s * 2 <= in.width / 8) s *= 2;
@@ -97,6 +98,7 @@ namespace Doxa
 			// The threshold check is `pixel < (h/s) * (100 - t) / 100`.
 			// Cross-multiply by `s * 100` to keep the inner loop integer-only:
 			//   pixel * sScaled < h * kFactor
+			// The products are 64 bit, so they cannot overflow.
 			const int sScaled = s * 100;
 			const int kFactor = 100 - t;
 
@@ -111,18 +113,11 @@ namespace Doxa
 
 			for (int y = 0; y < height; ++y)
 			{
-				const int row = y * width;
+				const Pixel8* src = in.data + y * width;
+				Pixel8* dst = binaryImageOut.data + y * width;
 
-				// Alternate direction every row.  Without this, lighting
-				// gradients in one direction get over- or under-thresholded.
-				const bool reverse = (y & 1) != 0;
-				const int xStart = reverse ? width - 1 : 0;
-				const int xEnd   = reverse ? -1        : width;
-				const int xStep  = reverse ? -1        : 1;
-
-				for (int x = xStart; x != xEnd; x += xStep)
-				{
-					const int pixel = in.data[row + x];
+				auto step = [&](int x) {
+					const int pixel = src[x];
 
 					// Large performance boost of 3.5-5x!  Without, Niblack is faster :/
 					// TODO: See if this technique can be leveraged in other algorithms.
@@ -134,9 +129,16 @@ namespace Doxa
 					const int blended = (sum + prevRow[x]) >> 1; // Optimization: >> 1 == / 2
 					prevRow[x] = sum;
 
-					binaryImageOut.data[row + x] =
-						(pixel * sScaled < blended * kFactor) ? Palette::Black : Palette::White;
-				}
+					dst[x] = ((int64_t)pixel * sScaled < (int64_t)blended * kFactor) ? Palette::Black : Palette::White;
+				};
+
+				// Alternate direction every row.  Without this, lighting
+				// gradients in one direction get over- or under-thresholded.
+				// Two fixed-direction loops beat one loop with a variable step.
+				if (y & 1)
+					for (int x = width - 1; x >= 0; --x) step(x);
+				else
+					for (int x = 0; x < width; ++x) step(x);
 			}
 		}
 	};

@@ -5,6 +5,7 @@
 
 #include <vector>
 #include "Image.hpp"
+#include "Palette.hpp"
 #include "Region.hpp"
 #include "LocalWindow.hpp"
 
@@ -29,19 +30,10 @@ namespace Doxa
 		template<typename Algorithm>
 		void Process(Image& binaryImageOut, const Image& grayScaleImageIn, const int windowSize, Algorithm algorithm)
 		{
-			const int imageWidth = grayScaleImageIn.width;
-
-			// Initialize Integral Images
-			IntegralImage integralImage(grayScaleImageIn.size), integralSqrImage(grayScaleImageIn.size);
-			BuildIntegralImages(integralImage, integralSqrImage, grayScaleImageIn);
-			//BuildIntegralImagesLowMem(integralImage, integralSqrImage, grayScaleImageIn); // This can significantly reduce the memory used, but may be slower
-
-			// Run our binarization algorithm
-			double mean, variance;
-			LocalWindow::Process(binaryImageOut, grayScaleImageIn, windowSize, [&](const Region& window, const int& index) {
-				CalculateMeanVariance(mean, variance, imageWidth, integralImage, integralSqrImage, window);
-
-				return algorithm(mean, variance, index);
+			Iterate(grayScaleImageIn, windowSize, [&](const double& mean, const double& variance, const int& index) {
+				binaryImageOut.data[index] =
+					grayScaleImageIn.data[index] <= algorithm(mean, variance, index) ?
+						Palette::Black : Palette::White;
 			});
 		}
 
@@ -53,7 +45,6 @@ namespace Doxa
 			// Initialize Integral Images
 			IntegralImage integralImage(grayScaleImageIn.size), integralSqrImage(grayScaleImageIn.size);
 			BuildIntegralImages(integralImage, integralSqrImage, grayScaleImageIn);
-			//BuildIntegralImagesLowMem(integralImage, integralSqrImage, grayScaleImageIn); // This can significantly reduce the memory used, but may be slower
 
 			// Run our binarization algorithm
 			double mean, variance;
@@ -122,97 +113,27 @@ namespace Doxa
 			}
 		}
 
+		/// <summary>
+		/// Builds both integral images in a single pass, without any temporary images.
+		/// Each value is the running sum of its row plus the integral value above it.
+		/// </summary>
 		void BuildIntegralImages(IntegralImage& integralImage, IntegralImage& integralSqrImage, const Image& grayScaleImage)
 		{
-			// This algorithm uses two temporary images.  See BuildIntegralImagesLowMem for an alternative.
-			IntegralImage rowSumImage(grayScaleImage.size);
-			IntegralImage rowSumSqrImage(grayScaleImage.size);
-			int rowIdx = 0;
+			const int width = grayScaleImage.width;
 
-			for (int y = 0; y < grayScaleImage.height; ++y)
+			for (int y = 0, idx = 0; y < grayScaleImage.height; ++y)
 			{
-				rowIdx = (y * grayScaleImage.width);
-				rowSumImage[rowIdx] = grayScaleImage.data[rowIdx];
-				rowSumSqrImage[rowIdx] = grayScaleImage.data[rowIdx] * grayScaleImage.data[rowIdx];
-			}
+				int64_t rowSum = 0;
+				int64_t rowSqrSum = 0;
 
-			for (int y = 0; y < grayScaleImage.height; ++y)
-			{
-				for (int x = 1; x < grayScaleImage.width; ++x)
+				for (int x = 0; x < width; ++x, ++idx)
 				{
-					rowIdx = (y * grayScaleImage.width) + x;
-					rowSumImage[rowIdx] = rowSumImage[rowIdx - 1] + grayScaleImage.data[rowIdx];
-					rowSumSqrImage[rowIdx] = rowSumSqrImage[rowIdx - 1] + grayScaleImage.data[rowIdx] * grayScaleImage.data[rowIdx];
-				}
-			}
+					const int64_t value = grayScaleImage.data[idx];
+					rowSum += value;
+					rowSqrSum += value * value;
 
-			for (int x = 0; x < grayScaleImage.width; ++x)
-			{
-				integralImage[x] = rowSumImage[x];
-				integralSqrImage[x] = rowSumSqrImage[x];
-			}
-
-			for (int y = 1; y < grayScaleImage.height; ++y)
-			{
-				for (int x = 0; x < grayScaleImage.width; ++x)
-				{
-					rowIdx = (y * grayScaleImage.width) + x;
-					integralImage[rowIdx] = integralImage[rowIdx - grayScaleImage.width] + rowSumImage[rowIdx];
-					integralSqrImage[rowIdx] = integralSqrImage[rowIdx - grayScaleImage.width] + rowSumSqrImage[rowIdx];
-				}
-			}
-		}
-
-		/// <summary>
-		/// This is a "low memory" version of BuildIntegralImages(...).
-		/// It achieves this by removing the need for two temporary integral images.
-		/// Warning: The speed performance compared to the reference may be slower depending on image size.
-		/// </summary>
-		void BuildIntegralImagesLowMem(IntegralImage& integralImage, IntegralImage& integralSqrImage, const Image& grayScaleImage)
-		{
-			int row;
-			int cell;
-
-			integralImage[0] = grayScaleImage.data[0];
-			integralSqrImage[0] = integralImage[0] * integralImage[0];
-
-			for (int y = 1; y < grayScaleImage.height; ++y)
-			{
-				row = (y * grayScaleImage.width);
-				integralImage[row] = integralImage[row - grayScaleImage.width] + grayScaleImage.data[row];
-				integralSqrImage[row] = grayScaleImage.data[row] * grayScaleImage.data[row] + integralSqrImage[row - grayScaleImage.width];
-			}
-
-			for (int x = 1; x < grayScaleImage.width; ++x)
-			{
-				integralImage[x] = integralImage[x - 1] + grayScaleImage.data[x];
-				integralSqrImage[x] = grayScaleImage.data[x] * grayScaleImage.data[x] + integralSqrImage[x - 1];
-			}
-
-			for (int y = 1; y < grayScaleImage.height; ++y)
-			{
-				row = (y * grayScaleImage.width);
-				int rowSum = grayScaleImage.data[row];
-
-				for (int x = 1; x < grayScaleImage.width; ++x)
-				{
-					cell = row + x;
-					rowSum += grayScaleImage.data[cell];
-
-					integralImage[cell] = integralImage[cell - grayScaleImage.width] + rowSum;
-				}
-			}
-
-			for (int x = 1; x < grayScaleImage.width; ++x)
-			{
-				int colSqrSum = grayScaleImage.data[x] * grayScaleImage.data[x];
-
-				for (int y = 1; y < grayScaleImage.height; ++y) {
-					row = (y * grayScaleImage.width) + x;
-
-					colSqrSum += grayScaleImage.data[row] * grayScaleImage.data[row];
-
-					integralSqrImage[row] = colSqrSum + integralSqrImage[row - 1];
+					integralImage[idx] = (y ? integralImage[idx - width] : 0) + rowSum;
+					integralSqrImage[idx] = (y ? integralSqrImage[idx - width] : 0) + rowSqrSum;
 				}
 			}
 		}

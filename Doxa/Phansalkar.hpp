@@ -32,16 +32,38 @@ namespace Doxa
 
 		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
 		{
+			Algorithm::ProtectInput(binaryImageOut);
+
 			// Read parameters, utilizing defaults
 			const int windowSize = parameters.Get("window", 75);
 			const double k = parameters.Get("k", 0.2);
 			const double p = parameters.Get("p", 3.0);
 			const double q = parameters.Get("q", 10.0) / 255; // Normalized to 0 to 255, not 0 to 1.
 
-			Process(binaryImageOut, Algorithm::grayScaleImageIn, windowSize, [&](const double& mean, const double& variance, const int&) {
-				const double stddev = std::sqrt(variance);
+			// exp is extremely costly, so p * exp(-q * mean) is calculated once for every gray level
+			double expLUT[257];
+			for (int level = 0; level < 257; ++level)
+			{
+				expLUT[level] = p * exp(-q * level);
+			}
 
-				return mean * (1 + p * exp(-q * (mean)) + k * ((stddev / 128) - 1));
+			Process(binaryImageOut, Algorithm::grayScaleImageIn, windowSize, [&](const double& mean, const double& variance, const int& position) {
+				const double stddev = std::sqrt(variance);
+				const double sauvola = k * ((stddev / 128) - 1);
+
+				// The LUT entries on either side of the mean bracket the threshold, widened slightly for round-off.
+				const int level = (int)mean;
+				const auto bounds = std::minmax(expLUT[level], expLUT[level + 1]);
+				const double low = mean * (1 + bounds.first + sauvola) - 1e-6;
+				const double high = mean * (1 + bounds.second + sauvola) + 1e-6;
+
+				// Process only checks gray <= threshold, so outside the bracket a bound gives the same answer.
+				const Pixel8 gray = Algorithm::grayScaleImageIn.data[position];
+				if (gray <= low) return low;
+				if (gray > high) return high;
+
+				// In the rare case the pixel falls inside the bracket, calculate the exact threshold.
+				return mean * (1 + p * exp(-q * (mean)) + sauvola);
 			});
 		}
 	};

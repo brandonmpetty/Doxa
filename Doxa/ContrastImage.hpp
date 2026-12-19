@@ -23,15 +23,16 @@ namespace Doxa
 		{
 			const int windowSize = 3;
 
-			Image minImage(grayScaleImage.width, grayScaleImage.height);
+			// The contrast image holds the minimums until each one is replaced by its contrast.
+			// Erode can run in place, so it goes last in case the two images are the same.
 			Image maxImage(grayScaleImage.width, grayScaleImage.height);
 
-			Morphology::Erode(minImage, grayScaleImage, windowSize);
 			Morphology::Dilate(maxImage, grayScaleImage, windowSize);
+			Morphology::Erode(contrastImage, grayScaleImage, windowSize);
 
 			for (int position = 0; position < grayScaleImage.size; ++position)
 			{
-				const Pixel8 min = minImage.data[position];
+				const Pixel8 min = contrastImage.data[position];
 				const Pixel8 max = maxImage.data[position];
 
 				const double contrastMultiplier = (double)(max - min) / (0.0001 + max + min);

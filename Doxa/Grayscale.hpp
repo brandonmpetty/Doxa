@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <array>
-#include <optional>
+#include <cmath>
 #include <type_traits>
 #include <vector>
 #include "Types.hpp"
@@ -69,26 +69,36 @@ namespace Doxa
 		/// </summary>
 		static inline void LinearTosRgb(double& y)
 		{
-			y =  y <= 0.0031308 ? y * 12.92 : Gamma((1.055 * y - 0.055) / 1.055, 2.4);
+			y = y <= 0.0031308 ? y * 12.92 : 1.055 * Gamma(y, 2.4) - 0.055;
 		}
 
 		static inline void LinearTo709(double& y)
 		{
-			y = y <= 0.0018 ? y * 4.5 : Gamma((1.099 * y - 0.099) / 1.055, 2.2);
+			// BT.709 publishes these rounded to 1.099 and 0.018.  Unrounded, the two parts of the curve meet exactly.
+			constexpr double alpha = 1.099296826809442;
+			constexpr double beta = 0.018053968510807;
+
+			y = y < beta ? y * 4.5 : alpha * Gamma(y, 1 / 0.45) - (alpha - 1);
 		}
 
 		/// <summary>
 		/// Return a fast linear conversion LUT for uncompressing a color space
 		/// </summary>
-		static std::array<float, 256> LinearLUT()
+		static const std::array<float, 256>& LinearLUT()
 		{
-			std::array<float, 256> lut;
-			
-			for (int i = 0; i < 256; i++)
+			// A local static is built once, and safely, even when called from many threads
+			static const std::array<float, 256> lut = []
 			{
-				const float v = i / 255.0f;
-				lut[i] = (v <= 0.04045f) ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
-			}
+				std::array<float, 256> table;
+
+				for (int i = 0; i < 256; i++)
+				{
+					const float v = i / 255.0f;
+					table[i] = (v <= 0.04045f) ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
+				}
+
+				return table;
+			}();
 
 			return lut;
 		}
@@ -185,7 +195,7 @@ namespace Doxa
 		template<typename T>
 		static inline constexpr T Value(T r, T g, T b)
 		{
-			return std::max({ r, g, b });
+			return std::max(r, std::max(g, b));
 		}
 
 		/// <summary>
@@ -195,7 +205,7 @@ namespace Doxa
 		template<typename T>
 		static inline constexpr T Luster(T r, T g, T b)
 		{
-			return Quantize<T>((std::max({ r, g, b }) + std::min({ r, g, b })) / 2.0);
+			return Quantize<T>((std::max(r, std::max(g, b)) + std::min(r, std::min(g, b))) / 2.0);
 		}
 
 		/// <summary>
@@ -206,7 +216,7 @@ namespace Doxa
 		template<typename T>
 		static inline constexpr T MinAvg(T r, T g, T b)
 		{
-			return Quantize<T>((Mean(r, g, b) + std::min({ r, g, b })) / 2.0);
+			return Quantize<T>((Mean(r, g, b) + std::min(r, std::min(g, b))) / 2.0);
 		}
 
 		/// <summary>
@@ -323,9 +333,44 @@ namespace Doxa
 			}
 		}
 
-	private:
+		/// <summary>
+		/// The first LABDist pass, allowing the input to be processed in pieces, such as one row at a time.
+		/// </summary>
+		static void LABDistValues(
+			float* values,
+			const uint8_t* input,
+			int size,
+			int channels)
+		{
+			const std::array<float, 256>& lut = LinearLUT();
 
-		static inline std::optional<std::array<float, 256>> m_lut;
+			for (int i = 0, offset = 0; i < size; ++i, offset += channels)
+			{
+				values[i] = LABDist(lut[input[offset]], lut[input[offset + 1]], lut[input[offset + 2]]);
+			}
+		}
+
+		/// <summary>
+		/// The second LABDist pass, normalizing every value into an 8-bit range.
+		/// </summary>
+		static void LABDistNormalize(
+			Pixel8* output,
+			const float* values,
+			int size)
+		{
+			if (size <= 0) return;
+
+			auto [mn, mx] = std::minmax_element(values, values + size);
+			const float min = *mn;
+			const float scale = 255.0f / std::max(*mx - *mn, 1.0f);
+
+			for (int i = 0; i < size; ++i)
+			{
+				output[i] = Quantize<Pixel8>((values[i] - min) * scale);
+			}
+		}
+
+	private:
 
 		/// <summary>
 		/// An optimized grayscale conversion loop where all algs are inlined
@@ -352,13 +397,13 @@ namespace Doxa
 			int size,
 			int channels)
 		{
-			if (!m_lut) m_lut = LinearLUT();
+			const std::array<float, 256>& lut = LinearLUT();
 			const float scale = 255.0f / 100.0f;
 
 			for (int i = 0, offset = 0; i < size; ++i, offset += channels)
 			{
 				output[i] = Quantize<Pixel8>(
-					Lightness((*m_lut)[input[offset]], (*m_lut)[input[offset + 1]], (*m_lut)[input[offset + 2]]) * scale);
+					Lightness(lut[input[offset]], lut[input[offset + 1]], lut[input[offset + 2]]) * scale);
 			}
 		}
 
@@ -371,23 +416,10 @@ namespace Doxa
 			int size,
 			int channels)
 		{
-			if (!m_lut) m_lut = LinearLUT();
-
 			std::vector<float> values(size);
 
-			for (int i = 0, offset = 0; i < size; ++i, offset += channels)
-			{
-				values[i] = LABDist((*m_lut)[input[offset]], (*m_lut)[input[offset + 1]], (*m_lut)[input[offset + 2]]);
-			}
-
-			auto [mn, mx] = std::minmax_element(values.data(), values.data() + size);
-			const float min = *mn;
-			const float scale = 255.0f / std::max(*mx - *mn, 1.0f);
-
-			for (int i = 0; i < size; ++i)
-			{
-				output[i] = Quantize<Pixel8>((values[i] - min) * scale);
-			}
+			LABDistValues(values.data(), input, size, channels);
+			LABDistNormalize(output, values.data(), size);
 		}
 	};
 }

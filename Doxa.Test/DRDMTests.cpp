@@ -11,13 +11,9 @@ namespace Doxa::UnitTests
 		using DRDM::SumDRDkForMismatchedPixels;
 		using DRDM::NUBN;
 
-		// NUBN may call any of these three routines
+		// NUBN may call either of these routines
 		using DRDM::NUBN_STD;
-		using DRDM::NUBN_STD_8x8;
-
-		#if defined(DOXA_SIMD)
-			using DRDM::NUBN_SIMD_8x8;
-		#endif
+		using DRDM::NUBN_8x8;
 	};
 
 	TEST(DRDMTests, DRDMSauvolaTest)
@@ -215,16 +211,10 @@ namespace Doxa::UnitTests
 		Image binaryImage(24, 24, data);
 
 		const unsigned int countStd = DRDMTestHarness::NUBN_STD(binaryImage, 8);
-		const unsigned int countStd8x8 = DRDMTestHarness::NUBN_STD_8x8(binaryImage);
+		const unsigned int countStd8x8 = DRDMTestHarness::NUBN_8x8(binaryImage);
 		
 		EXPECT_EQ(countStd, 5);
 		EXPECT_EQ(countStd8x8, 5);
-
-
-		#if defined(DOXA_SIMD)
-			const unsigned int countSimd8x8 = DRDMTestHarness::NUBN_SIMD_8x8(binaryImage);
-			EXPECT_EQ(countSimd8x8, 5);
-		#endif
 	}
 
 	TEST(DRDMTests, NUBNVariousWindowSizesTest)
@@ -258,14 +248,8 @@ namespace Doxa::UnitTests
 		Image binaryImage = PNM::Read(filePathGT);
 
 		const unsigned int countSTD = DRDMTestHarness::NUBN_STD(binaryImage, 8);
-		const unsigned int countSTD8x8 = DRDMTestHarness::NUBN_STD_8x8(binaryImage);
+		const unsigned int countSTD8x8 = DRDMTestHarness::NUBN_8x8(binaryImage);
 		
 		EXPECT_EQ(countSTD, countSTD8x8);
-
-		
-		#if defined(DOXA_SIMD)
-			const unsigned int countSimd8x8 = DRDMTestHarness::NUBN_SIMD_8x8(binaryImage);
-			EXPECT_EQ(countSTD8x8, countSimd8x8);
-		#endif
     }
 }
