@@ -11,6 +11,7 @@
 #include <SIMD.h>
 #include <SIMDOps.hpp>
 #include <PNM.hpp>
+#include <TIFF.hpp>
 #include <Grayscale.hpp>
 #include <Otsu.hpp>
 #include <Bernsen.hpp>

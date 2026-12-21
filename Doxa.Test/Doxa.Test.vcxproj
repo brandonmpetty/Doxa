@@ -60,6 +60,7 @@
     <ClCompile Include="SIMDTests.cpp" />
     <ClCompile Include="SuTests.cpp" />
     <ClCompile Include="WellnerTests.cpp" />
+    <ClCompile Include="TIFFTests.cpp" />
     <ClCompile Include="FilterTests.cpp" />
   </ItemGroup>
   <ItemGroup>
