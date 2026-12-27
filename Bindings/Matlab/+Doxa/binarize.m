@@ -29,6 +29,7 @@ function outputImage = binarize(algorithm, inputImage, options)
 %       p             - XDoG: edge sharpening strength (default: 35.0)
 %       epsilon       - XDoG: threshold on [0,1] scale (default: 0.20)
 %       phi           - XDoG: tanh ramp steepness (default: 10.0)
+%       weight        - ZigZag: first pass mean weight (default: 0.9)
 %
 %   See also Doxa.Algorithms, Doxa.updateToBinary, Doxa.Image
 
@@ -56,6 +57,7 @@ function outputImage = binarize(algorithm, inputImage, options)
         options.sigma = []
         options.epsilon = []
         options.phi = []
+        options.weight = []
     end
 
     params = Doxa.buildParams(options);

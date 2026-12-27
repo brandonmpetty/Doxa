@@ -355,5 +355,6 @@ NB_MODULE(doxapy, m) {
 		.value("BRADLEY", Algorithms::BRADLEY)
 		.value("FENG", Algorithms::FENG)
 		.value("XDOG", Algorithms::XDOG)
+		.value("ZIGZAG", Algorithms::ZIGZAG)
 		.export_values();
 }

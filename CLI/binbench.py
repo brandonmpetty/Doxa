@@ -245,6 +245,15 @@ ALGO_INFO = {
                    ("epsilon", "0.2", "Soft-threshold level on the normalized [0,1] response."),
                    ("phi", "10", "Steepness of the tanh threshold ramp.")],
     },
+    "zigzag": {
+        "name": "ZigZag", "year": 2024,
+        "authors": "J.-L. Bloechle, J. Hennebert, C. Gisler",
+        "paper": '"ZigZag: A Robust Adaptive Approach to Non-Uniformly Illuminated Document Image Binarization," DocEng 2024',
+        "summary": "Estimates the background from two passes of local means, the second ignoring likely text, "
+                   "then normalizes the foreground against it and applies one global Otsu threshold.",
+        "params": [("window", "auto", "Local window size. Blank = one window per 45 px of image diagonal, clamped to 20–250."),
+                   ("weight", "0.9", "Scales the first-pass local mean; lower values mask out fewer pixels as text.")],
+    },
 }
 
 GRAYSCALE_INFO = [
@@ -264,7 +273,7 @@ GRAYSCALE_INFO = [
 ALGO_ORDER = [
     "otsu", "bernsen", "niblack", "wellner", "sauvola", "wolf", "feng", "gatos",
     "bradley", "nick", "adotsu", "su", "trsingh", "bataineh", "phansalkar", "xdog",
-    "isauvola", "wan",
+    "isauvola", "wan", "zigzag",
 ]
 GRAYSCALE_NAMES = [g[0] for g in GRAYSCALE_INFO]
 

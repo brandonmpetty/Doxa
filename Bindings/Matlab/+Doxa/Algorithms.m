@@ -7,7 +7,7 @@ classdef Algorithms
     %   Local Adaptive Thresholding:
     %       Doxa.Algorithms.BERNSEN, NIBLACK, SAUVOLA, WOLF, NICK, SU,
     %       TRSINGH, BATAINEH, PHANSALKAR, ISAUVOLA, WAN, GATOS, ADOTSU,
-    %       WELLNER, BRADLEY, FENG
+    %       WELLNER, BRADLEY, FENG, ZIGZAG
     %
     %   Edge-Based Thresholding:
     %       Doxa.Algorithms.XDOG
@@ -33,5 +33,6 @@ classdef Algorithms
         BRADLEY
         FENG
         XDOG
+        ZIGZAG
     end
 end

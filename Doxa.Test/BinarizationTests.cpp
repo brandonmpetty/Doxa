@@ -257,6 +257,19 @@ namespace Doxa::UnitTests
 		TestUtilities::AssertImageFile(imageXDoG, projFolder + "2JohnC1V3-XDoG.pbm");
 	}
 
+	TEST_F(BinarizationTests, BinarizationZigZagTest)
+	{
+		const Parameters parameters({ { "window", 21 }, { "weight", 0.9 } });
+
+		Image imageZigZag = ZigZag::ToBinaryImage(image, parameters);
+
+		Image imageZigZag2(image);
+		ZigZag::UpdateToBinary(imageZigZag2, parameters);
+
+		TestUtilities::AssertImages(imageZigZag, imageZigZag2);
+		TestUtilities::AssertImageFile(imageZigZag, projFolder + "2JohnC1V3-ZigZag.pbm");
+	}
+
 	TEST_F(BinarizationTests, BinarizationBatainehTest)
 	{
 		Image imageBataineh = Bataineh::ToBinaryImage(image);

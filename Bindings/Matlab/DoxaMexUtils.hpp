@@ -221,7 +221,8 @@ namespace DoxaMexUtils
             {"WAN", Doxa::Algorithms::WAN},         {"GATOS", Doxa::Algorithms::GATOS},
             {"ADOTSU", Doxa::Algorithms::ADOTSU},   {"PHANSALKAR", Doxa::Algorithms::PHANSALKAR},
             {"WELLNER", Doxa::Algorithms::WELLNER}, {"BRADLEY", Doxa::Algorithms::BRADLEY},
-            {"FENG", Doxa::Algorithms::FENG},       {"XDOG", Doxa::Algorithms::XDOG}
+            {"FENG", Doxa::Algorithms::FENG},       {"XDOG", Doxa::Algorithms::XDOG},
+            {"ZIGZAG", Doxa::Algorithms::ZIGZAG}
         };
 
         auto it = algorithmMap.find(algorithmStr);

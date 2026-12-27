@@ -242,7 +242,8 @@ EMSCRIPTEN_BINDINGS(doxa_wasm) {
 		.value("WELLNER", Algorithms::WELLNER)
 		.value("BRADLEY", Algorithms::BRADLEY)
 		.value("FENG", Algorithms::FENG)
-		.value("XDOG", Algorithms::XDOG);
+		.value("XDOG", Algorithms::XDOG)
+		.value("ZIGZAG", Algorithms::ZIGZAG);
     EM_ASM(
         Module['Binarization']['Algorithms'] = Module['Binarization.Algorithms'];
         delete Module['Binarization.Algorithms'];

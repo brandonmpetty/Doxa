@@ -59,5 +59,6 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)Wolf.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)Phansalkar.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)XDoG.hpp" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)ZigZag.hpp" />
   </ItemGroup>
 </Project>

@@ -33,6 +33,7 @@
 #include <Feng.hpp>
 #include <Convolution.hpp>
 #include <XDoG.hpp>
+#include <ZigZag.hpp>
 #include <Filter.hpp>
 #include <EdgeDetector.hpp>
 #include <PseudoWeights.hpp>

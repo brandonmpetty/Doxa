@@ -22,6 +22,7 @@
 #include "Bradley.hpp"
 #include "Feng.hpp"
 #include "XDoG.hpp"
+#include "ZigZag.hpp"
 
 
 namespace Doxa
@@ -46,6 +47,7 @@ namespace Doxa
 		BRADLEY = 15,
 		FENG = 16,
 		XDOG = 17,
+		ZIGZAG = 18,
 	};
 
 
@@ -114,6 +116,9 @@ namespace Doxa
 				break;
 			case XDOG:
 				algorithmPtr = new XDoG();
+				break;
+			case ZIGZAG:
+				algorithmPtr = new ZigZag();
 				break;
 			}
 

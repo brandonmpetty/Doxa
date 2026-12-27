@@ -31,6 +31,7 @@ It is written in C++ but supports multiple language bindings.
 * XDoG - "XDoG: An eXtended difference-of-Gaussians compendium including advanced image stylization", 2012.
 * ISauvola - "ISauvola: Improved Sauvola’s Algorithm for Document Image Binarization", 2016.
 * WAN - "Binarization of Document Image Using Optimum Threshold Modification", 2018.
+* ZigZag - "ZigZag: A Robust Adaptive Approach to Non-Uniformly Illuminated Document Image Binarization", 2024.
 
 **Optimizations**
 * Shafait - "Efficient Implementation of Local Adaptive Thresholding Techniques Using Integral Images", 2008.
@@ -50,6 +51,7 @@ It is written in C++ but supports multiple language bindings.
 
 **Native Image Support**
 * Portable Any-Map: PBM (P4), 8-bit PGM (P5), PPM (P6), PAM (P7)
+* TIFF: G4 -*output only*
 
 ## Overview
 The goal of this library is to provide the building blocks one might use to advance the state of handwritten manuscript binarization.
