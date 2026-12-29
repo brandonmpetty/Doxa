@@ -7,7 +7,7 @@
     <param.summary>The Doxa Binarization Framework provides grayscale, binarization and performance evaluation algorithms.</param.summary>
     <param.description>The Doxa Binarization Framework for MATLAB provides a full suite of tools for document image binarization.  It supports 19 binarization algorithms (Otsu, Sauvola, XDoG), 10 grayscale algorithms (mean, bt601, LABDist), and 11 performance metrics (PSNR, Pseudo F-Measure, DRDM).</param.description>
     <param.screenshot>${PROJECT_ROOT}\..\..\..\README\2JohnC1V3.png</param.screenshot>
-    <param.version>0.9.9</param.version>
+    <param.version>1.0.0</param.version>
     <param.output>${PROJECT_ROOT}\Doxa.mltbx</param.output>
     <param.products.name />
     <param.products.id />
