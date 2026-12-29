@@ -32,6 +32,7 @@ function updateToBinary(algorithm, inputImage, options)
         options.sigma = []
         options.epsilon = []
         options.phi = []
+        options.weight = []
     end
 
     params = Doxa.buildParams(options);

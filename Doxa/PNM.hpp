@@ -3,8 +3,12 @@
 #ifndef PNM_HPP
 #define PNM_HPP
 
-#include <bitset>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <string>
+#include <vector>
 #include <fstream>
 #include <filesystem>
 #include <cassert>
@@ -54,6 +58,7 @@ namespace Doxa
 			PNM pnm;
 			Image image;
 			pnm.ReadPNM(file, image, params);
+			if (!file) throw "PNM: Unable to read the entire file.";
 
 			file.clear();
 			file.close(); // Automatically closes, but done explicitly for posterity.
@@ -103,21 +108,27 @@ namespace Doxa
 
 		void Read1BitBinary(std::istream& inputStream, Image& image)
 		{
-			const int delta = image.width % 8;
-			const int paddedWidth = delta == 0 ? image.width : image.width + 8 - delta;
+			// Each row is always padded to a full byte
+			std::vector<uint8_t> row((image.width + 7) / 8);
 
 			for (int y = 0; y < image.height; ++y)
 			{
-				for (int x = 0; x < paddedWidth; x+=8)
-				{
-					// Each row is always padded to a full byte
-					const std::bitset<8> byte(inputStream.get());
-					const int position = (y * image.width) + x;
+				inputStream.read(reinterpret_cast<char*>(row.data()), row.size());
+				Pixel8* pixels = image.data + (y * image.width);
 
-					for (int offset = 0; offset < 8 && x + offset < image.width; ++offset)
-					{
-						image.data[position + offset] = byte.test(7 - offset) ? Palette::Black : Palette::White;
-					}
+				// 8 pixels at a time: copy the byte into 8 lanes, each lane keeps its own bit (little-endian)
+				int x = 0;
+				for (; x + 8 <= image.width; x += 8)
+				{
+					const uint64_t bits = (row[x / 8] * 0x0101010101010101ULL) & 0x0102040810204080ULL;
+					const uint64_t white = (~(bits + 0x7F7F7F7F7F7F7F7FULL) & 0x8080808080808080ULL) >> 7;
+					const uint64_t eight = white * Palette::White;
+					std::memcpy(pixels + x, &eight, sizeof(eight));
+				}
+
+				for (; x < image.width; ++x)
+				{
+					pixels[x] = (row[x / 8] & (0x80 >> (x % 8))) ? Palette::Black : Palette::White;
 				}
 			}
 		}
@@ -127,139 +138,152 @@ namespace Doxa
 			inputStream.read(reinterpret_cast<char *>(image.data), image.size);
 		}
 
+		/// <summary>
+		/// Reads one row at a time, avoiding both a full color image allocation and slow per-byte reads.
+		/// </summary>
 		template<int Channels>
 		void ColorToGrayscale(std::istream& inputStream, Image& image, GrayscaleAlgorithms algorithm)
 		{
-			auto readRgb = [&]() -> std::tuple<Pixel8, Pixel8, Pixel8> {
-				Pixel8 r = inputStream.get(), g = inputStream.get(), b = inputStream.get();
-				if constexpr (Channels == 4) inputStream.get(); // Discard alpha
-				return { r, g, b };
-			};
+			std::vector<uint8_t> row(image.width * Channels);
 
+			// The color channels become a single gray channel
+			image.depth = 1;
+			image.tupleType = TupleTypes::GRAYSCALE;
+
+			// LABDist has an unknown range, so every value is required before it can be normalized
 			if (algorithm == GrayscaleAlgorithms::LABDIST)
 			{
-				// Two-pass: unknown range requires min/max discovery
-				const auto lut = Grayscale::LinearLUT();
 				std::vector<float> values(image.size);
 
-				for (int idx = 0; idx < image.size; ++idx)
+				for (int y = 0; y < image.height; ++y)
 				{
-					auto [r, g, b] = readRgb();
-					values[idx] = Grayscale::LABDist(lut[r], lut[g], lut[b]);
+					inputStream.read(reinterpret_cast<char*>(row.data()), row.size());
+
+					const int position = y * image.width;
+					Grayscale::LABDistValues(values.data() + position, row.data(), image.width, Channels);
 				}
 
-				auto [mn, mx] = std::minmax_element(values.begin(), values.end());
-				const float min = *mn;
-				const float scale = 255.0f / std::max(*mx - *mn, 1.0f);
-
-				for (int idx = 0; idx < image.size; ++idx)
-					image.data[idx] = static_cast<Pixel8>((values[idx] - min) * scale);
+				Grayscale::LABDistNormalize(image.data, values.data(), image.size);
+				return;
 			}
-			else if (algorithm == GrayscaleAlgorithms::LIGHTNESS)
+
+			for (int y = 0; y < image.height; ++y)
 			{
-				// Single-pass: known range 0-100
-				const auto lut = Grayscale::LinearLUT();
-				const float scale = 255.0f / 100.0f;
+				inputStream.read(reinterpret_cast<char*>(row.data()), row.size());
 
-				for (int idx = 0; idx < image.size; ++idx)
-				{
-					auto [r, g, b] = readRgb();
-					image.data[idx] = static_cast<Pixel8>(
-						Grayscale::Lightness(lut[r], lut[g], lut[b]) * scale);
-				}
+				const int position = y * image.width;
+				Grayscale::ToGrayscale(image.data + position, row.data(), image.width, 1, Channels, algorithm);
 			}
-			else
+		}
+
+		/// <summary>
+		/// Reads the next header value, skipping any # comments along the way.
+		/// </summary>
+		template<typename T>
+		static T ReadHeader(std::istream& inputStream)
+		{
+			while ((inputStream >> std::ws).peek() == '#')
+				inputStream.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
+			T value{};
+			inputStream >> value;
+			return value;
+		}
+
+		/// <summary>
+		/// Allocates the image, once the header is known to describe pixel data the file actually holds.
+		/// A corrupt or malicious header could otherwise overflow the image size, or allocate far more than the file.
+		/// </summary>
+		void Allocate(std::istream& inputStream, Image& image, const int bitsPerPixel)
+		{
+			if (!inputStream || image.width <= 0 || image.height <= 0 ||
+				(int64_t)image.width * image.height > (std::numeric_limits<int>::max)())
+				throw "PNM: Invalid image size.";
+
+			// The pixel data must fit in the rest of the file.  Each row is padded to a full byte.
+			const int64_t rowBytes = ((int64_t)image.width * bitsPerPixel + 7) / 8;
+
+			const std::streampos start = inputStream.tellg();
+			if (start != std::streampos(-1))
 			{
-				// Single-pass: non-linear algorithms with gray shortcut
-				auto toGrayscale = GrayscaleAlgorithm(algorithm);
+				inputStream.seekg(0, std::ios::end);
+				const int64_t remaining = inputStream.tellg() - start;
+				inputStream.seekg(start);
 
-				for (int idx = 0; idx < image.size; ++idx)
-				{
-					auto [r, g, b] = readRgb();
-
-					// If the pixel is already gray, do not apply the correction
-					image.data[idx] = (r == g && g == b) ?
-						b : toGrayscale(r, g, b);
-				}
+				if (remaining < rowBytes * image.height) throw "PNM: Unable to read the entire file.";
 			}
+
+			image.size = image.width * image.height;
+			image.data = new Pixel8[image.size];
 		}
 
 		void ReadPNM(std::istream& inputStream, Image& image, const Parameters& params = Parameters())
 		{
-			std::string magicNumber;
-
-			inputStream >> magicNumber;
+			const std::string magicNumber = ReadHeader<std::string>(inputStream);
 
 			// Note: We do not currently support the ASCII formats (P1, P2, P3)
 
 			if (magicNumber == "P4") // PBM 1 bit - Binary
 			{
 				// Read Header
-				inputStream >> image.width >> image.height;
+				image.width = ReadHeader<int>(inputStream);
+				image.height = ReadHeader<int>(inputStream);
 				inputStream.get(); // Skip trailing white space
 
 				// Initialize storage structure
-				image.size = image.width * image.height;
-				image.data = new Pixel8[image.size];
+				Allocate(inputStream, image, 1);
 
 				return Read1BitBinary(inputStream, image);
 			}
 			else if (magicNumber == "P5") // PGM 8 bit - Binary
 			{
 				// Read Header
-				inputStream >> image.width >> image.height >> image.maxVal;
+				image.width = ReadHeader<int>(inputStream);
+				image.height = ReadHeader<int>(inputStream);
+				image.maxVal = ReadHeader<int>(inputStream);
 				inputStream.get(); // Skip trailing white space
 
-				// Assertions about our header
-				assert(image.maxVal >= 0 && image.maxVal <= 255);
+				if (image.maxVal > 255) throw "PNM: 16 bit is not supported.";
 
 				// Initialize storage structure
-				image.size = image.width * image.height;
-				image.data = new Pixel8[image.size];
+				Allocate(inputStream, image, 8);
 
 				return Read8BitBinary(inputStream, image);
 			}
 			else if (magicNumber == "P6") // PPM 24 bit - Binary
 			{
 				// Read Header
-				inputStream >> image.width >> image.height >> image.maxVal;
+				image.width = ReadHeader<int>(inputStream);
+				image.height = ReadHeader<int>(inputStream);
+				image.maxVal = ReadHeader<int>(inputStream);
 				inputStream.get(); // Skip trailing white space
 
-				// Assertions about our header
-				assert(image.maxVal >= 0 && image.maxVal <= 255);
+				if (image.maxVal > 255) throw "PNM: 16 bit is not supported.";
 
 				// Initialize storage structure
-				image.size = image.width * image.height;
-				image.data = new Pixel8[image.size];
+				Allocate(inputStream, image, 24);
 
 				auto algorithm = static_cast<GrayscaleAlgorithms>(params.Get("grayscale", (int)GrayscaleAlgorithms::MEAN));
 				return ColorToGrayscale<3>(inputStream, image, algorithm);
 			}
 			else if (magicNumber == "P7") // PAM arbitrary bit - Binary
 			{
-				std::string widthTxt, heightTxt, depthTxt, maxValTxt, tuplTypeTxt, endHeader;
-
-				inputStream
-					>> widthTxt >> image.width
-					>> heightTxt >> image.height
-					>> depthTxt >> image.depth
-					>> maxValTxt >> image.maxVal
-					>> tuplTypeTxt >> image.tupleType
-					>> endHeader;
-
-				// Assertions about our header
-				assert(widthTxt == "WIDTH");
-				assert(heightTxt == "HEIGHT");
-				assert(depthTxt == "DEPTH");
-				assert(maxValTxt == "MAXVAL");
-				assert(tuplTypeTxt == "TUPLTYPE");
-				assert(endHeader == "ENDHDR");
-
+				// Read Header - The lines may come in any order, and TUPLTYPE is optional
+				for (std::string key; inputStream && (key = ReadHeader<std::string>(inputStream)) != "ENDHDR";)
+				{
+					if (key == "WIDTH") image.width = ReadHeader<int>(inputStream);
+					else if (key == "HEIGHT") image.height = ReadHeader<int>(inputStream);
+					else if (key == "DEPTH") image.depth = ReadHeader<int>(inputStream);
+					else if (key == "MAXVAL") image.maxVal = ReadHeader<int>(inputStream);
+					else if (key == "TUPLTYPE") image.tupleType = ReadHeader<std::string>(inputStream);
+				}
 				inputStream.get(); // Skip trailing white space
 
+				if (image.maxVal > 255) throw "PNM: 16 bit is not supported.";
+				if (image.depth != 1 && image.depth != 3 && image.depth != 4) throw "PAM: Unsupported depth.";
+
 				// Initialize storage structure
-				image.size = image.width * image.height;
-				image.data = new Pixel8[image.size];
+				Allocate(inputStream, image, 8 * image.depth);
 
 				switch (image.depth)
 				{
@@ -293,24 +317,30 @@ namespace Doxa
 				<< "P4" << std::endl
 				<< image.width << " " << image.height << std::endl;
 			
-			const int delta = image.width % 8;
-			const int paddedWidth = delta == 0 ? image.width : image.width + 8 - delta;
+			// Each row is always padded to a full byte
+			std::vector<uint8_t> row((image.width + 7) / 8);
 
 			for (int y = 0; y < image.height; ++y)
 			{
-				for (int x = 0; x < paddedWidth; x += 8)
+				std::fill(row.begin(), row.end(), 0);
+				const Pixel8* pixels = image.data + (y * image.width);
+
+				// 8 pixels at a time: flag each Black byte, then gather the flags into one byte (little-endian)
+				int x = 0;
+				for (; x + 8 <= image.width; x += 8)
 				{
-					// Each row is always padded to a full byte
-					std::bitset<8> byte;
-					const int position = (y * image.width) + x;
-
-					for (int offset = 0; offset < 8 && x + offset < image.width; ++offset)
-					{
-						byte.set(7 - offset, image.data[position + offset] == Palette::Black);
-					}
-
-					outputStream << static_cast<Pixel8>(byte.to_ulong());
+					uint64_t eight;
+					std::memcpy(&eight, pixels + x, sizeof(eight));
+					const uint64_t black = ~(((eight & 0x7F7F7F7F7F7F7F7FULL) + 0x7F7F7F7F7F7F7F7FULL) | eight) & 0x8080808080808080ULL;
+					row[x / 8] = static_cast<uint8_t>(((black >> 7) * 0x8040201008040201ULL) >> 56);
 				}
+
+				for (; x < image.width; ++x)
+				{
+					if (pixels[x] == Palette::Black) row[x / 8] |= 0x80 >> (x % 8);
+				}
+
+				outputStream.write(reinterpret_cast<char*>(row.data()), row.size());
 			}
 		}
 
@@ -332,10 +362,19 @@ namespace Doxa
 				<< image.width << " " << image.height << std::endl
 				<< image.maxVal << std::endl;
 
-			for (int idx = 0; idx < image.size; ++idx)
+			// The gray value is repeated for each color channel
+			std::vector<uint8_t> row(image.width * 3);
+
+			for (int y = 0; y < image.height; ++y)
 			{
-				const Pixel8 pixel = image.data[idx];
-				outputStream << pixel << pixel << pixel;
+				const Pixel8* pixels = image.data + (y * image.width);
+
+				for (int x = 0; x < image.width; ++x)
+				{
+					row[x * 3] = row[x * 3 + 1] = row[x * 3 + 2] = pixels[x];
+				}
+
+				outputStream.write(reinterpret_cast<char*>(row.data()), row.size());
 			}
 		}
 
@@ -354,26 +393,6 @@ namespace Doxa
 
 			const size_t size = image.size * sizeof(Pixel8);
 			outputStream.write(reinterpret_cast<char *>(image.data), size);
-		}
-
-		GrayscaleFunc GrayscaleAlgorithm(GrayscaleAlgorithms algorithm)
-		{
-			switch (algorithm)
-			{
-				// Works in Non-Linear Color Space
-				case GrayscaleAlgorithms::QT:        return Grayscale::Qt<Pixel8>;
-				case GrayscaleAlgorithms::BT601:     return Grayscale::BT601<Pixel8>;
-				case GrayscaleAlgorithms::BT709:     return Grayscale::BT709<Pixel8>;
-				case GrayscaleAlgorithms::BT2100:    return Grayscale::BT2100<Pixel8>;
-				case GrayscaleAlgorithms::VALUE:     return Grayscale::Value<Pixel8>;
-				case GrayscaleAlgorithms::LUSTER:    return Grayscale::Luster<Pixel8>;
-				case GrayscaleAlgorithms::MINAVG:    return Grayscale::MinAvg<Pixel8>;
-
-				// Linear algorithms (LIGHTNESS, LABDIST) are handled directly by ColorToGrayscale
-
-				// Default
-				default:                             return Grayscale::Mean<Pixel8>;
-			}
 		}
 	};
 }

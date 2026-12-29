@@ -3,6 +3,7 @@
 #ifndef TYPES_HPP
 #define TYPES_HPP
 
+#include <cstdint>
 #include <string>
 
 namespace Doxa

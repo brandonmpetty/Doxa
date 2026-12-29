@@ -114,6 +114,7 @@ The entire core library is in `Doxa/*.hpp` files. There is no build step for the
 - `Doxa/Algorithm.hpp` - Base algorithm interface using CRTP (Curiously Recurring Template Pattern)
 - `Doxa/Parameters.hpp` - Key-value parameter system (supports `{"window": 75, "k": 0.2}`)
 - `Doxa/PNM.hpp` - Image I/O for Portable Any-Map formats (PBM, PGM, PPM, PAM)
+- `Doxa/TIFF.hpp` - TIFF writer: 1-bit CCITT Group 4, byte-identical to libtiff's G4 encoding (not exposed by the bindings)
 - `Doxa/BinarizationFactory.hpp` - Factory pattern for algorithm instantiation
 - `Doxa/ClassifiedPerformance.hpp` - Performance metrics (Accuracy, F-Measure, Precision, Recall, MCC, PSNR, NRM)
 - `Doxa/DRDM.hpp` - Distance-Reciprocal Distortion Measure metric

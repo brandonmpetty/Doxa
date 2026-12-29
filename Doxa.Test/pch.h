@@ -11,6 +11,7 @@
 #include <SIMD.h>
 #include <SIMDOps.hpp>
 #include <PNM.hpp>
+#include <TIFF.hpp>
 #include <Grayscale.hpp>
 #include <Otsu.hpp>
 #include <Bernsen.hpp>
@@ -32,6 +33,7 @@
 #include <Feng.hpp>
 #include <Convolution.hpp>
 #include <XDoG.hpp>
+#include <ZigZag.hpp>
 #include <Filter.hpp>
 #include <EdgeDetector.hpp>
 #include <PseudoWeights.hpp>

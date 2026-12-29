@@ -256,6 +256,19 @@ namespace Doxa::Benchmarks
 	}
 	BENCHMARK(BM_XDoG);
 
+	static void BM_ZigZag(benchmark::State& state)
+	{
+		const Image image = ReadTestImage();
+
+		for (auto _ : state) {
+			Image result = ZigZag::ToBinaryImage(image);
+			benchmark::DoNotOptimize(result.data);
+		}
+
+		state.SetBytesProcessed(int64_t(state.iterations()) * image.size);
+	}
+	BENCHMARK(BM_ZigZag);
+
 	static void BM_AdOtsu(benchmark::State& state)
 	{
 		const Image image = ReadTestImage();

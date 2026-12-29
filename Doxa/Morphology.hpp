@@ -17,7 +17,7 @@ namespace Doxa
 	/// A square window is separable: running a 1-D min/max filter across every row, then down every
 	/// column of that result, produces the min/max of the full 2-D window.  The 1-D filter uses the
 	/// van Herk / Gil-Werman (vHGW) algorithm, which costs about 3 comparisons per pixel no matter
-	/// how large the window is.  One code path covers every window size.
+	/// how large the window is.  A 3x3 window, the most common, takes a simpler and faster path.
 	///
 	/// vHGW, by example - a Dilate (max) with window size 3:
 	///
@@ -98,8 +98,10 @@ namespace Doxa
 		{
 			const int width = grayScaleImage.width;
 			const int height = grayScaleImage.height;
-			const int half = windowSize / 2;
+			const int half = (std::max)(0, windowSize / 2);	// A window of 1 or less leaves the image unchanged
 			const int window = half + half + 1;
+
+			if (window == 3) return Morph3x3(morphedImage, grayScaleImage, op);
 
 			// Row pass: filter every row of the source into the output image
 			std::vector<Pixel8> prefix(width), suffix(width);
@@ -146,6 +148,43 @@ namespace Doxa
 					std::memcpy(morphedImage.data + row, suffixImage.data + row - halfRows, width);
 				else
 					CombineRows(morphedImage.data + row, suffixImage.data + row - halfRows, morphedImage.data + lastRow, width, op);
+			}
+		}
+
+		/// <summary>
+		/// A 3x3 window only needs its immediate neighbors, which is far cheaper than van Herk/Gil-Werman's bookkeeping.
+		/// Each row is filtered vertically, then horizontally.  The image edges repeat themselves.
+		/// The original row above is kept, so the images can be the same.
+		/// </summary>
+		template<typename MinMax>
+		static void Morph3x3(Image& morphedImage, const Image& grayScaleImage, MinMax op)
+		{
+			const int width = grayScaleImage.width;
+
+			// The vertical result, padded by a pixel on each side, and the original row above
+			std::vector<Pixel8> rows(width * 2 + 2);
+			Pixel8* column = rows.data() + 1;
+			Pixel8* above = column + width + 1;
+
+			std::memcpy(above, grayScaleImage.data, width);
+
+			for (int row = 0; row < grayScaleImage.size; row += width)
+			{
+				const Pixel8* current = grayScaleImage.data + row;
+				const Pixel8* below = row + width < grayScaleImage.size ? current + width : current;
+
+				CombineRows(column, above, current, width, op);
+				CombineRows(column, below, width, op);
+				column[-1] = column[0];
+				column[width] = column[width - 1];
+
+				std::memcpy(above, current, width);
+
+				Pixel8* out = morphedImage.data + row;
+				for (int x = 0; x < width; ++x)
+				{
+					out[x] = op(op(column[x - 1], column[x]), column[x + 1]);
+				}
 			}
 		}
 

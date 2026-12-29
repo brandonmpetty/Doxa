@@ -44,6 +44,23 @@ namespace DoxaMexUtils
     }
 
     /// <summary>
+    /// Transposes a rows x cols row-major buffer into a cols x rows one.
+    /// Walks 64x64 tiles so both sides stay in cache.
+    /// </summary>
+    inline void Transpose(uint8_t* output, const uint8_t* input, int rows, int cols)
+    {
+        for (int r0 = 0; r0 < rows; r0 += 64) {
+            for (int c0 = 0; c0 < cols; c0 += 64) {
+                for (int row = r0; row < std::min(r0 + 64, rows); ++row) {
+                    for (int col = c0; col < std::min(c0 + 64, cols); ++col) {
+                        output[col * rows + row] = input[row * cols + col];
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Creates a new Doxa::Image from a Matlab 2D uint8 array, transposing from column-major to row-major.
     /// </summary>
     inline Doxa::Image* CreateImageFromMxArray(const mxArray* arr)
@@ -59,11 +76,7 @@ namespace DoxaMexUtils
         Doxa::Image* image = new Doxa::Image(width, height);
 
         // Transpose: col-major (Matlab) → row-major (Doxa)
-        for (int row = 0; row < height; ++row) {
-            for (int col = 0; col < width; ++col) {
-                image->data[row * width + col] = matlabData[col * height + row];
-            }
-        }
+        Transpose(image->data, matlabData, width, height);
 
         return image;
     }
@@ -78,11 +91,7 @@ namespace DoxaMexUtils
         uint8_t* matlabData = static_cast<uint8_t*>(mxGetData(arr));
 
         // Transpose: row-major (Doxa) → col-major (Matlab)
-        for (int row = 0; row < image.height; ++row) {
-            for (int col = 0; col < image.width; ++col) {
-                matlabData[col * image.height + row] = image.data[row * image.width + col];
-            }
-        }
+        Transpose(matlabData, image.data, image.height, image.width);
 
         return arr;
     }
@@ -212,7 +221,8 @@ namespace DoxaMexUtils
             {"WAN", Doxa::Algorithms::WAN},         {"GATOS", Doxa::Algorithms::GATOS},
             {"ADOTSU", Doxa::Algorithms::ADOTSU},   {"PHANSALKAR", Doxa::Algorithms::PHANSALKAR},
             {"WELLNER", Doxa::Algorithms::WELLNER}, {"BRADLEY", Doxa::Algorithms::BRADLEY},
-            {"FENG", Doxa::Algorithms::FENG},       {"XDOG", Doxa::Algorithms::XDOG}
+            {"FENG", Doxa::Algorithms::FENG},       {"XDOG", Doxa::Algorithms::XDOG},
+            {"ZIGZAG", Doxa::Algorithms::ZIGZAG}
         };
 
         auto it = algorithmMap.find(algorithmStr);

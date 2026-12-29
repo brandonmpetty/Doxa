@@ -3,6 +3,6 @@
 #
 # doxapy is the Python binding for the Δoxa Binarization Framework.
 # v0.9.8 is the first release supporting the generation of pf-measure weights.
-doxapy>=0.9.8
+doxapy>=1.0.0
 numpy>=1.21
 Pillow>=9.0

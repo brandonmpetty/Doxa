@@ -119,4 +119,31 @@ namespace Doxa::UnitTests
 		EXPECT_NE(image.data, copy.data);
 		EXPECT_EQ(copy.Pixel(1, 1), (Pixel8)0xF4);
 	}
+
+	TEST_F(ImageTest, ImageCopyAssignmentIntoReferenceTest)
+	{
+		// The reference's memory belongs to another image
+		Image owner(image);
+		Image reference = owner.Reference();
+
+		// Copying into a reference must not write into, or later free, the owner's memory
+		Image source(image.width, image.height);
+		source.Fill(0x00);
+		reference = source;
+
+		EXPECT_FALSE(reference.managedExternally);
+		EXPECT_NE(reference.data, owner.data);
+		EXPECT_EQ(owner.Pixel(1, 1), (Pixel8)0xF4);
+		EXPECT_EQ(reference.Pixel(1, 1), (Pixel8)0x00);
+	}
+
+	TEST_F(ImageTest, ImageMoveAssignmentOperatorTest)
+	{
+		// A reference moved into an image is still a reference, no copy is made
+		Image moved;
+		moved = image.Reference();
+
+		EXPECT_TRUE(moved.managedExternally);
+		EXPECT_EQ(moved.data, image.data);
+	}
 }

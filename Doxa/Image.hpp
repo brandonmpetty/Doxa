@@ -4,6 +4,7 @@
 #define IMAGE_HPP
 
 #include <cstring>
+#include <utility>
 #include "Types.hpp"
 
 
@@ -53,12 +54,12 @@ namespace Doxa
 		}
 
 		// Move Constructor
-		Image(Image&& image)
+		Image(Image&& image) noexcept
 			: width(image.width),
 			height(image.height),
 			depth(image.depth),
 			maxVal(image.maxVal),
-			tupleType(image.tupleType),
+			tupleType(std::move(image.tupleType)),
 			size(image.size),
 			data(image.data),
 			managedExternally(image.managedExternally)
@@ -71,13 +72,16 @@ namespace Doxa
 		{
 			if (this != &that)
 			{
-				if (size != that.size)
+				// A reference must not write into, or free, memory it does not own
+				if (managedExternally || size != that.size)
 				{
-					delete[] data;
+					if (!managedExternally)
+						delete[] data;
 
 					// Reset in case of a thrown exception allocating memory
 					size = 0;
 					data = nullptr;
+					managedExternally = false;
 
 					// Reallocate
 					data = new Pixel8[that.size];
@@ -86,9 +90,34 @@ namespace Doxa
 
 				width = that.width;
 				height = that.height;
-				managedExternally = false;
+				depth = that.depth;
+				maxVal = that.maxVal;
+				tupleType = that.tupleType;
 
 				std::memcpy(data, that.data, size);
+			}
+
+			return *this;
+		}
+
+		// Move Assignment Operator - Takes over the memory, or reference, without copying it.
+		Image& operator=(Image&& that) noexcept
+		{
+			if (this != &that)
+			{
+				if (!managedExternally)
+					delete[] data;
+
+				width = that.width;
+				height = that.height;
+				depth = that.depth;
+				maxVal = that.maxVal;
+				tupleType = std::move(that.tupleType);
+				size = that.size;
+				data = that.data;
+				managedExternally = that.managedExternally;
+
+				that.managedExternally = true; // Now managed by the copy
 			}
 
 			return *this;

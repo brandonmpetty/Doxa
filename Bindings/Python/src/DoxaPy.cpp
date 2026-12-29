@@ -5,6 +5,7 @@
 #include <nanobind/stl/vector.h>
 #include <nanobind/stl/variant.h>
 
+#include <memory>
 #include <stdexcept>
 
 #include "Doxa/BinarizationFactory.hpp"
@@ -17,15 +18,18 @@
 namespace nb = nanobind;
 using namespace Doxa;
 
+// Row-major and densely packed, so a crop, flip, or transposed view is never misread as one.
+using ImageArray = nb::ndarray<Pixel8, nb::ndim<2>, nb::c_contig>;
+
 // Nanobind helper for converting from an array to a Doxa Image. This will reference the array, not create a copy.
-Image ArrayToImage(const nb::ndarray<Pixel8, nb::ndim<2>>& imageArray)
+Image ArrayToImage(const ImageArray& imageArray)
 {
 	return Image::Reference(imageArray.shape(1), imageArray.shape(0), reinterpret_cast<Pixel8*>(imageArray.data()));
 }
 
 nb::dict CalculatePerformance(
-	const nb::ndarray<Pixel8, nb::ndim<2>>& groundTruthImageArray,
-	const nb::ndarray<Pixel8, nb::ndim<2>>& binaryImageArray,
+	const ImageArray& groundTruthImageArray,
+	const ImageArray& binaryImageArray,
 	const std::vector<double>& precisionWeights = {},
 	const std::vector<double>& recallWeights = {})
 {
@@ -64,8 +68,8 @@ nb::dict CalculatePerformance(
 }
 
 nb::dict CalculatePerformanceEx(
-	const nb::ndarray<Pixel8, nb::ndim<2>>& groundTruthImageArray,
-	const nb::ndarray<Pixel8, nb::ndim<2>>& binaryImageArray,
+	const ImageArray& groundTruthImageArray,
+	const ImageArray& binaryImageArray,
 	bool accuracy = false,
 	bool fm = false,
 	bool recall = false,
@@ -143,11 +147,14 @@ nb::dict CalculatePerformanceEx(
 
 nb::ndarray<nb::numpy, Pixel8, nb::ndim<2>> ToGrayscale(
 	GrayscaleAlgorithms algorithm,
-	const nb::ndarray<Pixel8, nb::ndim<3>>& colorImageArray)
+	const nb::ndarray<Pixel8, nb::ndim<3>, nb::c_contig>& colorImageArray)
 {
 	const int height = colorImageArray.shape(0);
 	const int width = colorImageArray.shape(1);
 	const int channels = colorImageArray.shape(2);
+
+	if (channels < 3)
+		throw std::invalid_argument("Color image must have 3 (RGB) or 4 (RGBA) channels.");
 
 	Pixel8* output = new Pixel8[width * height];
 
@@ -165,7 +172,7 @@ nb::ndarray<nb::numpy, Pixel8, nb::ndim<2>> ToGrayscale(
 // Generate the pseudo precision and recall weight maps from a Ground Truth image.
 // Returns a (precision_weights, recall_weights) tuple of weight lists, matching read_weights
 // and ready to pass straight to calculate_performance for pseudo-metrics - no .dat file required.
-nb::object GeneratePseudoWeights(const nb::ndarray<Pixel8, nb::ndim<2>>& groundTruthImageArray)
+nb::object GeneratePseudoWeights(const ImageArray& groundTruthImageArray)
 {
 	Image groundTruthImage = ArrayToImage(groundTruthImageArray);
 
@@ -184,25 +191,28 @@ class Binarization
 {
 public:
 	Binarization(const Algorithms algorithm)
-		: algorithm(algorithm)
+		: algorithm(algorithm), algorithmPtr(BinarizationFactory::Algorithm(algorithm))
 	{
-		algorithmPtr = BinarizationFactory::Algorithm(algorithm);
 	}
 
-	~Binarization()
+	void Initialize(const ImageArray& grayScaleImageArray)
 	{
-		delete algorithmPtr;
-	}
+		// The algorithm references this array's memory, so we hold onto it
+		this->grayScaleImageArray = grayScaleImageArray;
 
-	void Initialize(const nb::ndarray<Pixel8, nb::ndim<2>>& grayScaleImageArray)
-	{
 		Image image = ArrayToImage(grayScaleImageArray);
 		algorithmPtr->Initialize(image);
+
+		width = image.width;
+		height = image.height;
 	}
 
-	void ToBinary(const nb::ndarray<Pixel8, nb::ndim<2>>& binaryImageArray, const ParameterMap& parameters={})
+	void ToBinary(const ImageArray& binaryImageArray, const ParameterMap& parameters={})
 	{
 		Image image = ArrayToImage(binaryImageArray);
+		if (image.width != width || image.height != height)
+			throw std::invalid_argument("Call initialize first, with an image the same size as the binary image.");
+
 		algorithmPtr->ToBinary(image, parameters);
 	}
 
@@ -210,12 +220,15 @@ public:
 
 protected:
 	const Algorithms algorithm;
-	IAlgorithm* algorithmPtr = nullptr;
+	std::unique_ptr<IAlgorithm> algorithmPtr;
+	ImageArray grayScaleImageArray;
+	int width = 0;
+	int height = 0;
 }; // Class: Binarization
 
 nb::ndarray<nb::numpy, Pixel8, nb::ndim<2>> ToBinary(
 	const Algorithms algorithm,
-	const nb::ndarray<Pixel8, nb::ndim<2>>& grayImage,
+	const ImageArray& grayImage,
 	const ParameterMap& parameters = {})
 {
 	const int height = grayImage.shape(0);
@@ -228,10 +241,9 @@ nb::ndarray<nb::numpy, Pixel8, nb::ndim<2>> ToBinary(
 	const Image grayImageRef = ArrayToImage(grayImage);
 	Image binaryImageRef = Image::Reference(width, height, binaryImage);
 
-	IAlgorithm* algorithmPtr = BinarizationFactory::Algorithm(algorithm);
+	std::unique_ptr<IAlgorithm> algorithmPtr(BinarizationFactory::Algorithm(algorithm));
 	algorithmPtr->Initialize(grayImageRef);
 	algorithmPtr->ToBinary(binaryImageRef, parameters);
-	delete algorithmPtr;
 
 	// Return an ND Array that will correctly manage the allocated memory
 	const size_t shape[2] = { (size_t)height, (size_t)width };
@@ -241,7 +253,7 @@ nb::ndarray<nb::numpy, Pixel8, nb::ndim<2>> ToBinary(
 
 void UpdateToBinary(
 	const Algorithms algorithm,
-	const nb::ndarray<Pixel8, nb::ndim<2>>& imageArray,
+	const ImageArray& imageArray,
 	const ParameterMap& parameters = {})
 {
 	Binarization binAlg(algorithm);
@@ -311,7 +323,7 @@ NB_MODULE(doxapy, m) {
 
 	m.def("update_to_binary", &UpdateToBinary,
 		nb::arg("algorithm"),
-		nb::arg("image"),
+		nb::arg("image").noconvert(),
 		nb::arg("parameters") = ParameterMap(),
 		"Convert a grayscale image to binary in-place.");
 
@@ -320,7 +332,7 @@ NB_MODULE(doxapy, m) {
 	binarization.def(nb::init<const Algorithms>())
 		.def("initialize", &Binarization::Initialize)
 		.def("to_binary", &Binarization::ToBinary,
-			nb::arg("binaryImageArray"),
+			nb::arg("binaryImageArray").noconvert(),
 			nb::arg("parameters") = ParameterMap())
 		.def("algorithm", &Binarization::CurrentAlgorithm);
 
@@ -343,5 +355,6 @@ NB_MODULE(doxapy, m) {
 		.value("BRADLEY", Algorithms::BRADLEY)
 		.value("FENG", Algorithms::FENG)
 		.value("XDOG", Algorithms::XDOG)
+		.value("ZIGZAG", Algorithms::ZIGZAG)
 		.export_values();
 }

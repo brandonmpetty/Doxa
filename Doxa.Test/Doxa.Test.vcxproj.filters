@@ -23,6 +23,7 @@
     <ClCompile Include="DIBCOUtilsTests.cpp" />
     <ClCompile Include="FilterTests.cpp" />
     <ClCompile Include="WellnerTests.cpp" />
+    <ClCompile Include="TIFFTests.cpp" />
     <ClCompile Include="ConvolutionTests.cpp" />
     <ClCompile Include="EdgeDetectorTests.cpp" />
     <ClCompile Include="PseudoWeightsTests.cpp" />

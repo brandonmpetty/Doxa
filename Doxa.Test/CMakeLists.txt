@@ -75,6 +75,7 @@ add_executable(
   SIMDTests.cpp
   SuTests.cpp
   WellnerTests.cpp
+  TIFFTests.cpp
   FilterTests.cpp
   ConvolutionTests.cpp
   EdgeDetectorTests.cpp

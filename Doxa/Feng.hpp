@@ -60,6 +60,8 @@ namespace Doxa
 
 		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
 		{
+			Algorithm::ProtectInput(binaryImageOut);
+
 			const Image& gray = Algorithm::grayScaleImageIn;
 
 			// Read parameters, utilizing defaults.
@@ -107,8 +109,8 @@ namespace Doxa
 			int idx = 0;
 			Iterate(gray, primaryWindow, dist, [&](const Region& window, const int&)
 			{
-				long sum = 0;
-				long sumSq = 0;
+				int64_t sum = 0;
+				int64_t sumSq = 0;
 				int minVal = 255;
 				int count = 0;
 
@@ -120,7 +122,7 @@ namespace Doxa
 						const int p = gray.data[row + xx];
 
 						sum += p;
-						sumSq += static_cast<long>(p) * p;
+						sumSq += p * p;
 						if (p < minVal) minVal = p;
 
 						++count;

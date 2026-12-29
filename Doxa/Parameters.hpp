@@ -18,7 +18,7 @@ namespace Doxa
 	/// Parameters can be passed into any algorithm, much like a key value pair.
 	/// The Key is the name of the parameter, while the Value can be any Integer or Double.
 	/// 
-	/// Note: All window values should be ODD.  We are currently not enforcing this.
+	/// Note: Window values are centered on the pixel, so an even window is rounded up to the next odd size.
 	/// </summary>
 	class Parameters
 	{
@@ -85,8 +85,8 @@ namespace Doxa
 				{
 					// Filtered Out: We do not currently support string parameters.
 				}
-				// Value Type: Double
-				else if (value.find('.') != std::string::npos)
+				// Value Type: Double - Including exponent notation, such as 1e-07
+				else if (value.find_first_of(".eE") != std::string::npos)
 				{
 					params.parameterMap[key] = std::stod(value);
 				}

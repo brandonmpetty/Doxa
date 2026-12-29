@@ -29,8 +29,9 @@ namespace Doxa
 	///
 	///   ApplySeparable  Generic variable-size separable convolution: a 1D
 	///                   kernel applied horizontally and then vertically via
-	///                   an internal scratch buffer.  This is what Gaussian
-	///                   and any other separable kernel should use.
+	///                   a ring of kernelSize row buffers.  kernelSize must be
+	///                   odd.  This is what Gaussian and any other separable
+	///                   kernel should use.
 	///
 	/// Every primitive uses clamp-to-edge boundary handling.
 	/// </summary>
@@ -152,7 +153,11 @@ namespace Doxa
 				}
 			}
 
-			// Border strips: clamp-to-edge.
+			// Border strips: clamp-to-edge.  Capped so a kernel wider than the
+			// image never writes outside it.
+			const int x0 = std::min(HALF, W), x1 = std::max(W - HALF, x0);
+			const int y0 = std::min(HALF, H), y1 = std::max(H - HALF, y0);
+
 			auto edge = [&](int x, int y) {
 				T sum = 0;
 				int k = 0;
@@ -171,18 +176,18 @@ namespace Doxa
 				out.data[y * W + x] = clamp(sum);
 			};
 
-			for (int y = 0;        y < HALF;     ++y) for (int x = 0; x < W; ++x) edge(x, y);
-			for (int y = H - HALF; y < H;        ++y) for (int x = 0; x < W; ++x) edge(x, y);
-			for (int y = HALF;     y < H - HALF; ++y)
+			for (int y = 0;  y < y0; ++y) for (int x = 0; x < W; ++x) edge(x, y);
+			for (int y = y1; y < H;  ++y) for (int x = 0; x < W; ++x) edge(x, y);
+			for (int y = y0; y < y1; ++y)
 			{
-				for (int x = 0;        x < HALF; ++x) edge(x, y);
-				for (int x = W - HALF; x < W;    ++x) edge(x, y);
+				for (int x = 0;  x < x0; ++x) edge(x, y);
+				for (int x = x1; x < W;  ++x) edge(x, y);
 			}
 		}
 
 		/// <summary>
 		/// Apply a 1D kernel as a separable 2D convolution: a horizontal pass
-		/// into an internal scratch buffer, then a vertical pass into `out`.
+		/// into a small ring of row buffers, then a vertical pass into `out`.
 		/// Useful for Gaussian-class kernels where 2D = 1D_h * 1D_v.
 		/// </summary>
 		template<typename T>
@@ -191,7 +196,6 @@ namespace Doxa
 			const int W = in.width;
 			const int H = in.height;
 			const int HALF = kernelSize / 2;
-			const Pixel8* p = in.data;
 
 			auto clamp = [](T v) -> Pixel8 {
 				if (v < T(0))   v = T(0);
@@ -199,56 +203,49 @@ namespace Doxa
 				return static_cast<Pixel8>(v);
 			};
 
-			std::vector<T> scratch(in.size);
+			// One input row, clamp-to-edge padded by HALF on each side.
+			std::vector<T> padded(W + 2 * HALF);
 
-			// Horizontal pass: in -> scratch.
+			// The last kernelSize horizontal rows.  Source row y lives in slot y % kernelSize.
+			std::vector<T> rows(kernelSize * W);
+			std::vector<T> sum(W);
+
+			int next = 0;
 			for (int y = 0; y < H; ++y)
 			{
-				const int row = y * W;
-				for (int x = HALF; x < W - HALF; ++x)
+				// Horizontal pass: in -> rows, for each source row this output row needs first.
+				for (; next <= std::min(y + HALF, H - 1); ++next)
 				{
-					T sum = 0;
-					for (int k = 0; k < kernelSize; ++k)
-						sum += static_cast<T>(p[row + x + k - HALF]) * kernel1D[k];
-					scratch[row + x] = sum;
-				}
-				auto hEdge = [&](int x) {
-					T sum = 0;
+					const Pixel8* src = in.data + next * W;
+					for (int x = 0; x < W + 2 * HALF; ++x)
+						padded[x] = src[std::clamp(x - HALF, 0, W - 1)];
+
+					// Kernel tap in the outer loop so the inner loop vectorizes.
+					T* row = &rows[(next % kernelSize) * W];
+					std::fill(row, row + W, T(0));
 					for (int k = 0; k < kernelSize; ++k)
 					{
-						int xx = x + k - HALF;
-						if (xx < 0) xx = 0; else if (xx >= W) xx = W - 1;
-						sum += static_cast<T>(p[row + xx]) * kernel1D[k];
+						const T* pk = &padded[k];
+						const T kv = kernel1D[k];
+						for (int x = 0; x < W; ++x)
+							row[x] += pk[x] * kv;
 					}
-					scratch[row + x] = sum;
-				};
-				for (int x = 0;        x < HALF; ++x) hEdge(x);
-				for (int x = W - HALF; x < W;    ++x) hEdge(x);
-			}
-
-			// Vertical pass: scratch -> out.
-			for (int y = HALF; y < H - HALF; ++y)
-			{
-				for (int x = 0; x < W; ++x)
-				{
-					T sum = 0;
-					for (int k = 0; k < kernelSize; ++k)
-						sum += scratch[(y + k - HALF) * W + x] * kernel1D[k];
-					out.data[y * W + x] = clamp(sum);
 				}
-			}
-			auto vEdge = [&](int x, int y) {
-				T sum = 0;
+
+				// Vertical pass: rows -> out.
+				std::fill(sum.begin(), sum.end(), T(0));
 				for (int k = 0; k < kernelSize; ++k)
 				{
-					int yy = y + k - HALF;
-					if (yy < 0) yy = 0; else if (yy >= H) yy = H - 1;
-					sum += scratch[yy * W + x] * kernel1D[k];
+					const T* row = &rows[(std::clamp(y + k - HALF, 0, H - 1) % kernelSize) * W];
+					const T kv = kernel1D[k];
+					for (int x = 0; x < W; ++x)
+						sum[x] += row[x] * kv;
 				}
-				out.data[y * W + x] = clamp(sum);
-			};
-			for (int y = 0;        y < HALF; ++y) for (int x = 0; x < W; ++x) vEdge(x, y);
-			for (int y = H - HALF; y < H;    ++y) for (int x = 0; x < W; ++x) vEdge(x, y);
+
+				Pixel8* o = out.data + y * W;
+				for (int x = 0; x < W; ++x)
+					o[x] = clamp(sum[x]);
+			}
 		}
 	};
 }

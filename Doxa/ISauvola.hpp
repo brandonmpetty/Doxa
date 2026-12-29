@@ -23,15 +23,21 @@ namespace Doxa
 	{
 	public:
 
-		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
+		void Initialize(const Image& grayScaleImageIn) override
 		{
+			Algorithm<Improved<BinarizationClass>>::Initialize(grayScaleImageIn);
+
 			// Step 1 - Initialization Step
-			Image highContrastImage(Improved::grayScaleImageIn.width, Improved::grayScaleImageIn.height);
+			// This does not depend on any parameter, so it is only done once.
+			highContrastImage = Image(grayScaleImageIn.width, grayScaleImageIn.height);
 			ContrastImage::GenerateHighContrastImage(highContrastImage, Improved::grayScaleImageIn);
 
 			// Step 1 b - Removing Open because it removes too much detail
 			//Morphology::Open(highContrastImage, highContrastImage, 3);
+		}
 
+		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
+		{
 			// Step 2 - Binarization Step
 			Image binImage = BinarizationClass::ToBinaryImage(Improved::grayScaleImageIn, parameters);
 
@@ -40,6 +46,8 @@ namespace Doxa
 		}
 
 	protected:
+		Image highContrastImage;
+
 		/// <summary>
 		/// This algorithm leverages a high contrast image to find where the foreground might be.
 		/// Once a foreground pixel is found, all connected pixels are associated with it as part of the

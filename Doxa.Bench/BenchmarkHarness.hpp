@@ -21,12 +21,8 @@ namespace Doxa::Benchmarks
 	{
 	public:
 		using DRDM::NUBN_STD;
-		using DRDM::NUBN_STD_8x8;
+		using DRDM::NUBN_8x8;
 		using DRDM::SumDRDkForMismatchedPixels;
-
-		#if defined(DOXA_SIMD)
-			using DRDM::NUBN_SIMD_8x8;
-		#endif
 	};
 
 	// Switchable calculator backend for Niblack, used to benchmark calculators

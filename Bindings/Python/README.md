@@ -22,6 +22,7 @@ DoxaPy is an image binarization library focusing on local adaptive thresholding 
 * XDoG - "XDoG: An eXtended difference-of-Gaussians compendium including advanced image stylization", 2012.
 * ISauvola - "ISauvola: Improved Sauvola’s Algorithm for Document Image Binarization", 2016.
 * WAN - "Binarization of Document Image Using Optimum Threshold Modification", 2018.
+* ZigZag - "ZigZag: A Robust Adaptive Approach to Non-Uniformly Illuminated Document Image Binarization", 2024.
 
 **Optimizations**
 * Shafait - "Efficient Implementation of Local Adaptive Thresholding Techniques Using Integral Images", 2008.

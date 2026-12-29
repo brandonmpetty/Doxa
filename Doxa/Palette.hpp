@@ -61,8 +61,8 @@ namespace Doxa
 		}
 
 		// Black and White
-		static const Pixel8 Black = 0;
-		static const Pixel8 White = 255;
+		static constexpr Pixel8 Black = 0;
+		static constexpr Pixel8 White = 255;
 	};
 }
 

@@ -48,6 +48,8 @@ namespace Doxa
 
 		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
 		{
+			Algorithm::ProtectInput(binaryImageOut);
+
 			// Get global std-dev and mean values
 			double sigmaGlobal;
 			double meanGlobal;
@@ -249,6 +251,10 @@ namespace Doxa
 				image.height
 			);
 
+			// Our smallest window is 3x3.  A zero sized window, possible on small images, would never advance.
+			windowWidth = (std::max)(3, windowWidth);
+			windowHeight = (std::max)(3, windowHeight);
+
 			// Build list of Primary Windows
 			std::vector<DetailedWindow> windows = GetPrimaryWindows(image, windowWidth, windowHeight);
 
@@ -319,10 +325,19 @@ namespace Doxa
 					const int halfY = detailedWindow.window.Height() / 2;
 
 					const Region& win = detailedWindow.window;
-					secondaryWindows.push_back(DetailedWindow{ Region(win.upperLeft.x, win.upperLeft.y, win.upperLeft.x + halfX - 1, win.upperLeft.y + halfY - 1) });
-					secondaryWindows.push_back(DetailedWindow{ Region(win.upperLeft.x + halfX, win.upperLeft.y, win.bottomRight.x, win.upperLeft.y + halfY - 1) });
-					secondaryWindows.push_back(DetailedWindow{ Region(win.upperLeft.x, win.upperLeft.y + halfY, win.upperLeft.x + halfX - 1, win.bottomRight.y) });
-					secondaryWindows.push_back(DetailedWindow{ Region(win.upperLeft.x + halfX, win.upperLeft.y + halfY, win.bottomRight.x, win.bottomRight.y) });
+					const Region quarters[] = {
+						Region(win.upperLeft.x, win.upperLeft.y, win.upperLeft.x + halfX - 1, win.upperLeft.y + halfY - 1),
+						Region(win.upperLeft.x + halfX, win.upperLeft.y, win.bottomRight.x, win.upperLeft.y + halfY - 1),
+						Region(win.upperLeft.x, win.upperLeft.y + halfY, win.upperLeft.x + halfX - 1, win.bottomRight.y),
+						Region(win.upperLeft.x + halfX, win.upperLeft.y + halfY, win.bottomRight.x, win.bottomRight.y)
+					};
+
+					// A window 1 pixel wide or tall leaves some quarters empty
+					for (const Region& quarter : quarters)
+					{
+						if (quarter.Area() > 0)
+							secondaryWindows.push_back(DetailedWindow{ quarter });
+					}
 
 					return true;
 				}

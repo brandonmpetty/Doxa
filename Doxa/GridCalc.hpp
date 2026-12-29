@@ -4,6 +4,7 @@
 #define GRIDCALC_HPP
 
 #include "Image.hpp"
+#include "Region.hpp"
 
 
 namespace Doxa

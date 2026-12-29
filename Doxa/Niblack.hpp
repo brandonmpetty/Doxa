@@ -20,9 +20,11 @@ namespace Doxa
 
 		void ToBinary(Image& binaryImageOut, const Parameters& parameters = Parameters())
 		{
+			Algorithm::ProtectInput(binaryImageOut);
+
 			// Read parameters, utilizing defaults
 			const int windowSize = parameters.Get("window", 75);
-			const double k = parameters.Get("k", 0.2);
+			const double k = parameters.Get("k", -0.2);
 
 			Process(binaryImageOut, Algorithm::grayScaleImageIn, windowSize, [&](const double& mean, const double& variance, const int&) {
 				const double stddev = std::sqrt(variance);

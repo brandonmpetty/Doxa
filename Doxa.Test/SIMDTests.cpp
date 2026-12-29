@@ -16,18 +16,6 @@ namespace Doxa::UnitTests
         }
     };
 
-    // Exposes protected members for Unit Testing
-    class DRDMTestHarness : public Doxa::DRDM
-    {
-    public:
-        using DRDM::NUBN_STD;
-
-        #if defined(DOXA_SIMD)
-            using DRDM::NUBN_SIMD_8x8;
-        #endif
-    };
-
-
     class SIMDTests : public ImageFixture {};
 
     TEST_F(SIMDTests, SIMDDetection)
@@ -88,17 +76,6 @@ namespace Doxa::UnitTests
         EXPECT_EQ(classificationsSTD.trueNegative, classificationsSIMD.trueNegative);
         EXPECT_EQ(classificationsSTD.falsePositive, classificationsSIMD.falsePositive);
         EXPECT_EQ(classificationsSTD.falseNegative, classificationsSIMD.falseNegative);
-    }
-
-    TEST_F(SIMDTests, SIMDDrdmNubnTest)
-    {
-        const std::string filePathBinary = projFolder + "2JohnC1V3-GroundTruth.pbm";
-        Image binaryImage = PNM::Read(filePathBinary);
-
-        const unsigned int nubnSTD = DRDMTestHarness::NUBN_STD(binaryImage, 8);
-        const unsigned int nubnSIMD = DRDMTestHarness::NUBN_SIMD_8x8(binaryImage);
-
-        EXPECT_EQ(nubnSTD, nubnSIMD);
     }
 
 #endif // DOXA_SIMD
